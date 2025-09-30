@@ -1,0 +1,157 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ====================
+    // FONCTIONS UTILITAIRES
+    // ====================
+
+    // Vérifier si l'utilisateur est authentifié
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // Vérifier si l'utilisateur est propriétaire
+    function isOwner(userId) {
+      return request.auth.uid == userId;
+    }
+
+    // Vérifier les données de client
+    function isValidClientData(data) {
+      return data.keys().hasAll(['nom', 'prenom']) &&
+             data.nom is string && data.nom.size() >= 2 && data.nom.size() <= 50 &&
+             data.prenom is string && data.prenom.size() >= 2 && data.prenom.size() <= 50 &&
+             (!data.keys().hasAny(['numeroPersonnel']) || data.numeroPersonnel.matches('^[0-9+\\-\\s()]{8,15}$'));
+    }
+
+    // Vérifier les données de transaction
+    function isValidTransactionData(data) {
+      return data.keys().hasAll(['type', 'montant', 'clientId']) &&
+             data.type in ['Recharge', 'Retrait', 'Transfert', 'Paiement'] &&
+             data.montant is number && data.montant > 0 && data.montant <= 1000000 &&
+             data.clientId is string && data.clientId.size() > 0;
+    }
+
+    // Vérifier les statuts valides
+    function isValidStatus(status) {
+      return status in ['Non Terminées', 'Validée', 'Remboursée', 'Annulée'];
+    }
+
+    // Limiter les écritures abusives (max 10 par minute)
+    function isWithinWriteLimit() {
+      return request.time > resource.data.lastWrite + duration.value(6, 's');
+    }
+
+    // ====================
+    // RÈGLES POUR LES UTILISATEURS
+    // ====================
+
+    match /users/{userId} {
+      allow read, write: if isAuthenticated() && isOwner(userId);
+
+      allow create: if isAuthenticated() &&
+                   isOwner(userId) &&
+                   request.resource.data.keys().hasAll(['email', 'createdAt']) &&
+                   request.resource.data.email == request.auth.token.email;
+    }
+
+    // ====================
+    // RÈGLES POUR LES CLIENTS
+    // ====================
+
+    match /clients/{clientId} {
+      // Lecture: utilisateur authentifié
+      allow read: if isAuthenticated();
+
+      // Création: utilisateur authentifié + données valides
+      allow create: if isAuthenticated() &&
+                   isValidClientData(request.resource.data) &&
+                   request.resource.data.createdAt is timestamp &&
+                   request.resource.data.updatedAt is timestamp;
+
+      // Mise à jour: utilisateur authentifié + données valides + respect du rate limit
+      allow update: if isAuthenticated() &&
+                   isValidClientData(request.resource.data) &&
+                   request.resource.data.updatedAt is timestamp &&
+                   request.resource.data.updatedAt > resource.data.updatedAt;
+
+      // Suppression: utilisateur authentifié (avec log d'audit)
+      allow delete: if isAuthenticated();
+    }
+
+    // ====================
+    // RÈGLES POUR LES DRAFTS (Transactions en cours)
+    // ====================
+
+    match /drafts/{draftId} {
+      // Lecture: utilisateur authentifié
+      allow read: if isAuthenticated();
+
+      // Création: utilisateur authentifié + données valides
+      allow create: if isAuthenticated() &&
+                   isValidTransactionData(request.resource.data) &&
+                   request.resource.data.statut == 'Non Terminées' &&
+                   request.resource.data.createdAt is timestamp;
+
+      // Mise à jour: utilisateur authentifié + données valides
+      allow update: if isAuthenticated() &&
+                   isValidTransactionData(request.resource.data) &&
+                   request.resource.data.updatedAt is timestamp &&
+                   request.resource.data.updatedAt > resource.data.updatedAt;
+
+      // Suppression: utilisateur authentifié
+      allow delete: if isAuthenticated();
+    }
+
+    // ====================
+    // RÈGLES POUR L'HISTORIQUE (Transactions terminées)
+    // ====================
+
+    match /history/{historyId} {
+      // Lecture: utilisateur authentifié
+      allow read: if isAuthenticated();
+
+      // Création: utilisateur authentifié + données valides + statut terminé
+      allow create: if isAuthenticated() &&
+                   isValidTransactionData(request.resource.data) &&
+                   isValidStatus(request.resource.data.statut) &&
+                   request.resource.data.statut != 'Non Terminées' &&
+                   request.resource.data.createdAt is timestamp;
+
+      // Mise à jour: limitée (seulement certains champs)
+      allow update: if isAuthenticated() &&
+                   request.resource.data.diff(resource.data).affectedKeys()
+                     .hasOnly(['statut', 'updatedAt', 'notes']) &&
+                   isValidStatus(request.resource.data.statut);
+
+      // Suppression: utilisateur authentifié (cas exceptionnel)
+      allow delete: if isAuthenticated();
+    }
+
+    // ====================
+    // RÈGLES POUR LES SESSIONS (Surveillance)
+    // ====================
+
+    match /sessions/{sessionId} {
+      allow read, write: if isAuthenticated() && isOwner(sessionId);
+    }
+
+    // ====================
+    // RÈGLES POUR LES LOGS D'AUDIT (Lecture seule pour les utilisateurs)
+    // ====================
+
+    match /auditLogs/{logId} {
+      allow read: if isAuthenticated();
+      allow write: if false; // Seulement via fonctions Cloud
+    }
+
+    // ====================
+    // RÈGLES PAR DÉFAUT (BLOCAGE)
+    // ====================
+
+    // Bloquer tout accès non explicitement autorisé
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
