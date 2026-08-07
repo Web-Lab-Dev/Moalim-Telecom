@@ -12,7 +12,7 @@ function AuthSidebar({ isSignUp, onToggle }) {
 
       <div className="text-center z-10">
         <img
-          src="/akayis-mark.svg"
+          src="/moalim-mark.png"
           alt={APP_NAME}
           className="mx-auto mb-4 lg:mb-6 h-20 w-20 lg:h-28 lg:w-28 rounded-full bg-white p-2 lg:p-3 shadow-lg"
         />

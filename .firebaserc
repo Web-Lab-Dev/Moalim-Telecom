@@ -1,6 +1,6 @@
 {
   "projects": {
-    "default": "demo-akayis-test",
-    "production": "taofic-ajagbe"
+    "default": "demo-moalim-test",
+    "production": "moalim-crm"
   }
 }

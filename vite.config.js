@@ -135,7 +135,7 @@ export default defineConfig(({ mode }) => {
         ]
       },
       // Assets à inclure dans le cache
-      includeAssets: ['*.ico', '*.svg', '*.png', '*.jpg', 'akayis-*.png', 'akayis-*.svg'],
+      includeAssets: ['*.ico', '*.svg', '*.png', '*.jpg', 'moalim-*.png'],
 
       // Manifest PWA - métadonnées de l'application
       manifest: {
