@@ -12,7 +12,9 @@ node_modules
 
 # Build output
 dist
+dev-dist
 dist-ssr
+.netlify
 *.local
 
 # Environment variables - Ne jamais commit les clés API !
@@ -20,6 +22,8 @@ dist-ssr
 .env.local
 .env.production
 .env.*.local
+*firebase-adminsdk*.json
+service-account*.json
 
 # Editor directories and files
 .vscode/*
@@ -48,3 +52,12 @@ Thumbs.db
 PWA-Guide.md
 PRODUCTION-READY.md
 DEV-NOTES.md
+
+# Local Claude agent memory
+.claude/agent-memory/
+
+# Sauvegardes locales de règles Firestore prod (snapshots ponctuels, ne jamais committer)
+firestore.rules.prod-*.txt
+
+# Backups locaux de remise à zéro (données financières client, ne jamais committer)
+backups/

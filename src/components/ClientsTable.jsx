@@ -1,8 +1,10 @@
+import { useContext, useMemo } from 'react'
 import { useClientsFilter } from '../hooks/useClientsFilter'
 import { useExcelOperations } from '../hooks/useExcelOperations'
 import { usePagination } from '../hooks/usePagination'
 import { useToast } from '../hooks/useToast'
 import { useTheme } from '../context/ThemeContext.jsx'
+import { AuthContext } from '../context/AuthContext'
 import { MONTH_OPTIONS, TABLE_HEADERS } from '../constants'
 import TableRow from './TableRow'
 import Pagination from './Pagination'
@@ -10,11 +12,21 @@ import Toast from './Toast'
 
 function ClientsTable({ clients, onDelete, onEdit, onImportClients }) {
   const { toasts, showToast, removeToast } = useToast()
+  const { activeStore } = useContext(AuthContext)
   const { searchTerm, setSearchTerm, selectedMonth, setSelectedMonth, filteredClients } = useClientsFilter(clients)
   const { paginatedData, ...paginationProps } = usePagination(filteredClients)
+
+  // Construire la map des boutiques pour la résolution du nom dans l'export.
+  // L'utilisateur ne voit que les clients de sa propre boutique (activeStore).
+  const storesById = useMemo(() => {
+    if (!activeStore?.id) return {}
+    return { [activeStore.id]: activeStore }
+  }, [activeStore])
+
   const { isImporting, fileInputRef, handleExport, handleImportClick, handleFileImport } = useExcelOperations(
     onImportClients,
-    showToast
+    showToast,
+    storesById
   )
   const { themeClasses } = useTheme()
 
@@ -34,7 +46,7 @@ function ClientsTable({ clients, onDelete, onEdit, onImportClients }) {
       />
 
       {/* Boutons d'action en haut */}
-      <div className="flex justify-between mb-6">
+      <div className="flex flex-wrap justify-between gap-3 mb-6">
         <button 
           onClick={handleImportClick}
           disabled={isImporting}
@@ -54,7 +66,7 @@ function ClientsTable({ clients, onDelete, onEdit, onImportClients }) {
       <div className="flex flex-wrap gap-4 mb-6">
         <input
           type="text"
-          placeholder="Rechercher par nom..."
+          placeholder="Rechercher nom, prénom, numéro/code agent, numéro personnel..."
           value={searchTerm}
           onChange={(e) => setSearchTerm(e.target.value)}
           className="flex-1 min-w-64 px-3 py-2 border border-gray-300 rounded focus:outline-none focus:border-green-500"
@@ -68,9 +80,6 @@ function ClientsTable({ clients, onDelete, onEdit, onImportClients }) {
             <option key={month} value={month}>{month}</option>
           ))}
         </select>
-        <button className="bg-green-600 hover:bg-green-700 text-white px-4 py-2 rounded">
-          Filtrer
-        </button>
       </div>
 
       {/* Tableau */}

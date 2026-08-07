@@ -1,4 +1,4 @@
-import { AUTH_ERRORS, AUTH_CONFIG } from '../constants/authMessages'
+import { AUTH_ERRORS, AUTH_CONFIG, AUTH_ROLES } from '../constants/authMessages'
 import { serverTimestamp } from 'firebase/firestore'
 
 /**
@@ -11,9 +11,15 @@ export const isValidEmail = (email) => {
   return emailRegex.test(email)
 }
 
-// Validation des mots de passe
+// Validation des mots de passe existants (connexion) : plancher Firebase (6).
 export const isValidPassword = (password) => {
   return password && password.length >= AUTH_CONFIG.MIN_PASSWORD_LENGTH
+}
+
+// Validation d'un NOUVEAU mot de passe (inscription / changement) : min 8.
+// Distinct de isValidPassword pour ne pas verrouiller les comptes existants.
+export const isValidNewPassword = (password) => {
+  return password && password.length >= AUTH_CONFIG.MIN_NEW_PASSWORD_LENGTH
 }
 
 // Vérification de la correspondance des mots de passe
@@ -49,6 +55,9 @@ export const formatDate = (dateString, options = {}) => {
   if (!dateString) return 'Non disponible'
 
   try {
+    const dateValue = typeof dateString?.toDate === 'function'
+      ? dateString.toDate()
+      : dateString
     const defaultOptions = {
       year: 'numeric',
       month: 'long',
@@ -57,7 +66,10 @@ export const formatDate = (dateString, options = {}) => {
       minute: '2-digit'
     }
 
-    return new Date(dateString).toLocaleDateString('fr-FR', {
+    const date = new Date(dateValue)
+    if (isNaN(date.getTime())) return 'Non disponible'
+
+    return date.toLocaleDateString('fr-FR', {
       ...defaultOptions,
       ...options
     })
@@ -71,7 +83,11 @@ export const getDaysFromDate = (dateString) => {
   if (!dateString) return 0
 
   try {
-    const date = new Date(dateString)
+    const dateValue = typeof dateString?.toDate === 'function'
+      ? dateString.toDate()
+      : dateString
+    const date = new Date(dateValue)
+    if (isNaN(date.getTime())) return 0
     const now = new Date()
     const diffTime = Math.abs(now - date)
     const diffDays = Math.floor(diffTime / (1000 * 60 * 60 * 24))
@@ -90,7 +106,7 @@ export const getAuthErrorMessage = (errorCode, fallbackMessage = AUTH_ERRORS.GEN
 export const sanitizeUserDataForDisplay = (userData) => {
   if (!userData) return {}
 
-  const { password, ...safeData } = userData
+  const { password: _password, ...safeData } = userData
   return safeData
 }
 
@@ -206,7 +222,7 @@ export const createLoadingState = () => {
 export const getDefaultUserProfile = (email) => ({
   name: email ? email.split('@')[0] : 'Utilisateur',
   email: email || '',
-  role: 'employee',
+  role: AUTH_ROLES.STORE_ADMIN,
   createdAt: serverTimestamp(),
   lastLogin: serverTimestamp()
 })

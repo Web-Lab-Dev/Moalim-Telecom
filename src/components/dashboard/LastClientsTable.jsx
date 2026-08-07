@@ -1,8 +1,6 @@
 import { parsefrenchDate } from '../../utils/helpers.js'
-import { useTheme } from '../../context/ThemeContext.jsx'
 
 function LastClientsTable({ clients = [] }) {
-  const { themeClasses } = useTheme()
   // Prendre les 5 derniers clients
   const lastClients = clients.slice(-5).reverse()
 
@@ -10,11 +8,7 @@ function LastClientsTable({ clients = [] }) {
     'Nom',
     'Prénom',
     'Numéro personnel',
-    'Orange',
-    'Moov',
-    'Telecel',
-    'Coris',
-    'Sank',
+    'Code agent',
     'Localité',
     'Commercial',
     'Date d\'ajout'
@@ -24,6 +18,7 @@ function LastClientsTable({ clients = [] }) {
     // Si le client a une date d'ajout, l'utiliser avec le bon parseur, sinon date actuelle
     if (client.dateAjout) {
       const date = parsefrenchDate(client.dateAjout)
+      if (!date) return '-'
       return date.toLocaleDateString('fr-FR')
     }
     return new Date().toLocaleDateString('fr-FR')
@@ -73,7 +68,7 @@ function LastClientsTable({ clients = [] }) {
             ) : (
               lastClients.map((client, index) => (
                 <tr
-                  key={client.id || `client-${index}-${Date.now()}`}
+                  key={client.id || `${client.nom || 'client'}-${client.prenom || ''}-${index}`}
                   className={`border-b border-gray-50 hover:bg-blue-50 transition-colors duration-150 ${
                     index % 2 === 0 ? 'bg-white' : 'bg-gray-50'
                   }`}
@@ -89,18 +84,6 @@ function LastClientsTable({ clients = [] }) {
                   </td>
                   <td className="px-4 py-4 text-sm text-orange-600 font-medium">
                     {client.orange || '-'}
-                  </td>
-                  <td className="px-4 py-4 text-sm text-blue-600 font-medium">
-                    {client.moov || '-'}
-                  </td>
-                  <td className="px-4 py-4 text-sm text-red-600 font-medium">
-                    {client.telecel || '-'}
-                  </td>
-                  <td className="px-4 py-4 text-sm text-green-600 font-medium">
-                    {client.coris || '-'}
-                  </td>
-                  <td className="px-4 py-4 text-sm text-purple-600 font-medium">
-                    {client.sank || '-'}
                   </td>
                   <td className="px-4 py-4 text-sm text-gray-700">
                     {client.localite || '-'}

@@ -8,7 +8,7 @@ import { AUTH_CONFIG } from '../constants/authMessages'
  * @param {Object} validationRules - Règles de validation personnalisées
  * @param {Object} options - Options du hook
  */
-export const useFormValidation = (initialValues = {}, validationRules = {}, options = {}) => {
+export const useFormValidation = (initialValues = {}, _validationRules = {}, options = {}) => {
   const {
     validateOnChange = false,
     validateOnBlur = true,
@@ -174,8 +174,8 @@ export const useFormValidation = (initialValues = {}, validationRules = {}, opti
       passwordErrors.newPassword = 'Le nouveau mot de passe doit être différent de l\'ancien'
     }
 
-    if (newPassword && newPassword.length < AUTH_CONFIG.MIN_PASSWORD_LENGTH) {
-      passwordErrors.newPassword = `Le mot de passe doit contenir au moins ${AUTH_CONFIG.MIN_PASSWORD_LENGTH} caractères`
+    if (newPassword && newPassword.length < AUTH_CONFIG.MIN_NEW_PASSWORD_LENGTH) {
+      passwordErrors.newPassword = `Le mot de passe doit contenir au moins ${AUTH_CONFIG.MIN_NEW_PASSWORD_LENGTH} caractères`
     }
 
     if (newPassword && confirmPassword && newPassword !== confirmPassword) {
@@ -195,7 +195,7 @@ export const useFormValidation = (initialValues = {}, validationRules = {}, opti
       setErrors(prev => ({ ...prev, email: 'Format d\'email invalide' }))
     } else {
       setErrors(prev => {
-        const { email: emailError, ...rest } = prev
+        const { email: _emailError, ...rest } = prev
         return rest
       })
     }

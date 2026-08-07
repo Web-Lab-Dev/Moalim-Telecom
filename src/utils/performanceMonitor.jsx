@@ -60,7 +60,7 @@ class PerformanceMonitor {
         // Observer pour Largest Contentful Paint (LCP)
         const lcpObserver = new PerformanceObserver((list) => {
           const entries = list.getEntries()
-          entries.forEach((entry) => {
+          entries.forEach((_entry) => {
           })
         })
         lcpObserver.observe({ entryTypes: ['largest-contentful-paint'] })
@@ -68,7 +68,7 @@ class PerformanceMonitor {
         // Observer pour First Input Delay (FID)
         const fidObserver = new PerformanceObserver((list) => {
           const entries = list.getEntries()
-          entries.forEach((entry) => {
+          entries.forEach((_entry) => {
           })
         })
         fidObserver.observe({ entryTypes: ['first-input'] })
@@ -182,8 +182,6 @@ class PerformanceMonitor {
       error = err
       throw err
     } finally {
-      const duration = Date.now() - startTime
-
       switch (category) {
         case 'firestore':
           this.measureFirestoreOperation(operation, startTime, error)

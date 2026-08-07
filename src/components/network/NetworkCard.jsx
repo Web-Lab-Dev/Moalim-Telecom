@@ -1,20 +1,23 @@
 import { useState, useCallback, memo } from 'react'
 import { NETWORK_CONFIG, formatAmountWithCurrency } from '../../constants/networkConfig'
 import { useNetworkCards } from '../../hooks/useNetworkCards'
+import { useAuth } from '../../context/AuthContext'
 
 function NetworkCard({ network, stockAmount, liquiditeAmount }) {
   const config = NETWORK_CONFIG[network]
   const { updateStock, updateLiquidity } = useNetworkCards()
+  const { userProfile } = useAuth()
+  const canEdit = userProfile?.role === 'dealer'
   const [isEditing, setIsEditing] = useState(false)
   const [editValue, setEditValue] = useState('')
-
-  if (!config) return null
+  const [errorMessage, setErrorMessage] = useState('')
 
   const isLiquiditeCard = network === 'Liquidite'
   const displayAmount = isLiquiditeCard ? liquiditeAmount : stockAmount
-  const { amount, label } = formatAmountWithCurrency(displayAmount, isLiquiditeCard)
+  const { amount, label } = config
+    ? formatAmountWithCurrency(displayAmount, isLiquiditeCard)
+    : { amount: '0', label: '' }
 
-  // Indicateurs de stock
   const getStockStatus = () => {
     if (isLiquiditeCard) return 'normal'
 
@@ -28,46 +31,50 @@ function NetworkCard({ network, stockAmount, liquiditeAmount }) {
   const stockStatus = getStockStatus()
   const statusConfig = {
     critical: {
-      indicator: 'bg-red-500',
-      glow: 'ring-2 ring-red-200',
-      text: 'text-red-600'
+      ring: 'ring-1 ring-red-300/60',
+      dot: 'bg-red-400',
+      warning: true
     },
     low: {
-      indicator: 'bg-orange-500',
-      glow: 'ring-2 ring-orange-200',
-      text: 'text-orange-600'
+      ring: 'ring-1 ring-orange-300/60',
+      dot: 'bg-orange-400',
+      warning: false
     },
     warning: {
-      indicator: 'bg-yellow-500',
-      glow: 'ring-1 ring-yellow-200',
-      text: 'text-yellow-600'
+      ring: 'ring-1 ring-yellow-300/60',
+      dot: 'bg-yellow-400',
+      warning: false
     },
     normal: {
-      indicator: 'bg-green-500',
-      glow: '',
-      text: 'text-green-600'
+      ring: 'ring-1 ring-white/10',
+      dot: 'bg-emerald-400',
+      warning: false
     }
   }
 
-  // Logique d'édition pour STOCKS et LIQUIDITÉ
-  const saveAmount = useCallback(() => {
+  const saveAmount = useCallback(async () => {
     const newAmount = parseFloat(editValue) || 0
 
-    if (isLiquiditeCard) {
-      // Éditer la liquidité totale
-      updateLiquidity(newAmount)
-    } else {
-      // Éditer le stock du réseau
-      updateStock(network, newAmount)
-    }
+    try {
+      if (isLiquiditeCard) {
+        await updateLiquidity(newAmount)
+      } else {
+        await updateStock(network, newAmount)
+      }
 
-    setIsEditing(false)
+      setIsEditing(false)
+      setErrorMessage('')
+    } catch (error) {
+      setErrorMessage(error?.message || 'Erreur lors de la sauvegarde du solde')
+    }
   }, [editValue, isLiquiditeCard, network, updateStock, updateLiquidity])
 
-  const handleDoubleClick = useCallback(() => {
+  const startEditing = useCallback(() => {
+    if (!canEdit) return
     setIsEditing(true)
+    setErrorMessage('')
     setEditValue(displayAmount.toString())
-  }, [displayAmount])
+  }, [canEdit, displayAmount])
 
   const handleInputChange = useCallback((e) => {
     setEditValue(e.target.value)
@@ -93,72 +100,87 @@ function NetworkCard({ network, stockAmount, liquiditeAmount }) {
     return !isNaN(num) && num >= 0
   }, [])
 
+  if (!config) return null
+
+  const status = statusConfig[stockStatus]
+
   return (
     <div
       className={`
-        bg-gradient-to-br ${config.gradient}
-        border ${config.border}
-        rounded-lg shadow-sm
-        p-3 flex-1 min-w-[140px] max-w-[180px]
-        transition-all duration-200 hover:shadow-md
-        ${statusConfig[stockStatus].glow}
+        flex min-h-[68px] items-center justify-between gap-4 rounded-lg
+        bg-white/95 px-4 py-3 shadow-sm ${status.ring}
       `}
-      title={`Double-cliquez pour éditer le montant${!isLiquiditeCard ? ` - Stock: ${stockStatus}` : ''}`}
     >
-      {/* En-tête avec point coloré et nom */}
-      <div className="flex items-center justify-between mb-2">
-        <div className="flex items-center gap-2">
-          <div
-            className="w-2 h-2 rounded-full"
-            style={{ backgroundColor: config.color }}
-          />
-          <h3 className={`font-semibold text-xs ${config.text}`}>
-            {config.name}
-          </h3>
+      <div className="flex min-w-0 items-center gap-3">
+        <span
+          className="h-2.5 w-2.5 shrink-0 rounded-full"
+          style={{ backgroundColor: config.color }}
+        />
+        <div className="min-w-0">
+          <div className="flex items-center gap-2">
+            <h3 className="truncate text-sm font-bold text-slate-900">
+              {config.name}
+            </h3>
+            {status.warning && (
+              <span className="rounded bg-red-100 px-1.5 py-0.5 text-[10px] font-bold text-red-600">
+                Bas
+              </span>
+            )}
+          </div>
+          <p className="mt-1 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+            {label}
+          </p>
         </div>
+      </div>
 
-        {/* Indicateur de niveau de stock */}
-        {!isLiquiditeCard && stockStatus !== 'normal' && (
-          <div className="flex items-center gap-1">
-            <div className={`w-2 h-2 rounded-full ${statusConfig[stockStatus].indicator} animate-pulse`} />
-            {stockStatus === 'critical' && (
-              <span className="text-xs text-red-500 font-bold">!</span>
+      <div className="shrink-0 text-right">
+        {isEditing ? (
+          <div className="flex items-center justify-end gap-2">
+            <input
+              type="number"
+              value={editValue}
+              onChange={handleInputChange}
+              onKeyDown={handleInputKeyDown}
+              onBlur={handleInputBlur}
+              className={`w-28 border-b-2 bg-transparent text-right text-xl font-black text-slate-950 outline-none ${
+                isValidAmount(editValue) ? 'border-slate-400' : 'border-red-500'
+              }`}
+              autoFocus
+              min="0"
+              step="1000"
+              placeholder="Montant"
+            />
+            <button
+              type="button"
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={saveAmount}
+              className="rounded bg-blue-600 px-2.5 py-1 text-xs font-bold text-white hover:bg-blue-700"
+            >
+              OK
+            </button>
+          </div>
+        ) : (
+          <div className="flex items-center justify-end gap-3">
+            <p className="text-2xl font-black leading-none text-slate-950">
+              {amount}
+            </p>
+            {canEdit && (
+              <button
+                type="button"
+                onClick={startEditing}
+                className="rounded border border-slate-300 px-2.5 py-1 text-xs font-bold text-slate-700 hover:border-blue-400 hover:text-blue-700"
+                aria-label={`Modifier ${config.name}`}
+              >
+                Modifier
+              </button>
             )}
           </div>
         )}
-      </div>
-
-      {/* Section Stock/Liquidité */}
-      <div
-        className="text-center"
-        onDoubleClick={handleDoubleClick}
-        style={{ cursor: 'pointer' }}
-      >
-        {isEditing ? (
-          <input
-            type="number"
-            value={editValue}
-            onChange={handleInputChange}
-            onKeyDown={handleInputKeyDown}
-            onBlur={handleInputBlur}
-            className={`font-bold text-lg ${config.text} mb-1 w-full text-center bg-transparent border-b-2 outline-none transition-all duration-200 ${
-              isValidAmount(editValue)
-                ? 'border-current focus:border-opacity-100'
-                : 'border-red-500 focus:border-red-600'
-            }`}
-            autoFocus
-            min="0"
-            step="1000"
-            placeholder="Montant"
-          />
-        ) : (
-          <div className={`font-bold text-lg ${config.text} mb-1 transition-transform duration-200 hover:scale-105`}>
-            {amount}
-          </div>
+        {(errorMessage || canEdit) && (
+          <p className={`mt-1 text-[10px] font-medium ${errorMessage ? 'text-red-500' : 'text-slate-400'}`}>
+            {errorMessage || 'Solde modifiable'}
+          </p>
         )}
-        <span className={`text-xs ${config.textLight} font-medium`}>
-          {label}
-        </span>
       </div>
     </div>
   )

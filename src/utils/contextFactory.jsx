@@ -192,6 +192,8 @@ export const useAsyncEffect = (asyncFunction, dependencies = [], options = {}) =
       isMounted = false
       if (cleanup) cleanup()
     }
+  // Dependencies are intentionally supplied by callers, like React's own hooks.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, dependencies)
 
   return { loading, error }
@@ -229,6 +231,8 @@ export const useSubscription = (subscribeFunction, dependencies = []) => {
         unsubscribe()
       }
     }
+  // Dependencies are intentionally supplied by callers, like React's own hooks.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, dependencies)
 
   return { data, loading, error }

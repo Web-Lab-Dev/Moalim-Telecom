@@ -13,20 +13,44 @@ import {
   limit,
   startAfter,
   writeBatch,
-  runTransaction,
   serverTimestamp
 } from 'firebase/firestore'
 import { db } from '../config/firebase'
 import { withErrorHandling } from '../utils/errorHandler'
 import cacheManager, { cacheUtils } from '../utils/cacheManager'
-import performanceMonitor from '../utils/performanceMonitor.jsx'
 import { FIRESTORE_CONFIG } from '../constants/firestoreConstants'
+import { CLIENT_ID, getFirestoreCollectionPath } from '../config/clientIsolation'
+import { parseFcfaAmount } from '../utils/fcfaAmount.js'
+import {
+  validateFcfaAmount as _validateFcfaAmountFn,
+  normalizeNetworkBalances as _normalizeNetworkBalancesFn,
+  adjustBalanceValue as _adjustBalanceValueFn,
+  applyLiquidityDelta as _applyLiquidityDeltaFn,
+  normalizeTransactionLabel as _normalizeTransactionLabelFn,
+  isDepositType as _isDepositTypeFn,
+  isWithdrawalType as _isWithdrawalTypeFn,
+  isCreditType as _isCreditTypeFn,
+  isPendingStatus as _isPendingStatusFn,
+  isValidatedStatus as _isValidatedStatusFn,
+  mapPaymentMethodToNetwork as _mapPaymentMethodToNetworkFn,
+  getSettlementActionFromStatus as _getSettlementActionFromStatusFn,
+  validateSettlementAction as _validateSettlementActionFn,
+  applyInitialTransactionImpact as _applyInitialTransactionImpactFn,
+  reverseInitialTransactionImpact as _reverseInitialTransactionImpactFn,
+  reversePendingOnlyImpact as _reversePendingOnlyImpactFn,
+  reverseDirectValidatedImpact as _reverseDirectValidatedImpactFn,
+  reverseHistoryTransactionImpact as _reverseHistoryTransactionImpactFn,
+  applySettlementImpact as _applySettlementImpactFn
+} from '../utils/financialImpact.js'
+import { DraftService } from './draftService.js'
+import { HistoryService } from './historyService.js'
+import { BalanceService } from './balanceService.js'
 
 // Service Firestore modulaire avec cache, gestion d'erreurs et optimisations
 
 export class FirestoreService {
   constructor() {
-    this.listeners = new Map()
+    this.activeStore = null
     this.connectionPool = new Map() // Pool de connexions pour optimiser les listeners
     this.metrics = {
       operations: 0,
@@ -37,6 +61,81 @@ export class FirestoreService {
 
     // Configurer la fonction de fetch pour le cache
     cacheManager.setFetchFunction(this.fetchFromFirestore.bind(this))
+
+    // Service délégué pour l'orchestration des drafts.
+    // On passe this comme contexte vivant (pas de bind anticipé) afin que
+    // les spies posés sur l'instance après construction soient honorés.
+    this._draftService = new DraftService({ ctx: this })
+
+    // Service délégué pour l'orchestration de l'historique.
+    // Même pattern : contexte vivant pour honorer les spies.
+    this._historyService = new HistoryService({ ctx: this })
+
+    // Service délégué pour l'orchestration des soldes réseau.
+    // Même pattern : contexte vivant pour honorer les spies.
+    this._balanceService = new BalanceService({ ctx: this })
+  }
+
+  _validateFcfaAmount(raw, context = '') {
+    return _validateFcfaAmountFn(raw, context)
+  }
+
+  setActiveStore(store = {}) {
+    if (!store) {
+      if (this.activeStore) {
+        this.unsubscribeAll()
+      }
+      this.activeStore = null
+      return
+    }
+
+    const nextStoreId = store.id || store.storeId || CLIENT_ID
+    const nextStoreName = store.name || store.storeName || 'Boutique principale'
+
+    if (this.activeStore?.id !== nextStoreId) {
+      this.unsubscribeAll()
+    }
+
+    this.activeStore = {
+      id: nextStoreId,
+      name: nextStoreName
+    }
+  }
+
+  getActiveStore() {
+    return this.activeStore
+  }
+
+  requireActiveStore() {
+    if (!this.activeStore?.id) {
+      throw new Error('Boutique active introuvable. Veuillez vous reconnecter.')
+    }
+
+    return this.activeStore
+  }
+
+  resolveCollectionPath(collectionName) {
+    if (
+      collectionName === FIRESTORE_CONFIG.COLLECTIONS.USERS ||
+      collectionName === FIRESTORE_CONFIG.COLLECTIONS.STORES ||
+      collectionName === FIRESTORE_CONFIG.COLLECTIONS.CLIENTS
+    ) {
+      return collectionName
+    }
+
+    if (!this.activeStore?.id) {
+      return getFirestoreCollectionPath(collectionName)
+    }
+
+    return `clients/${this.activeStore.id}/${collectionName}`
+  }
+
+  collectionRef(collectionName) {
+    return collection(db, this.resolveCollectionPath(collectionName))
+  }
+
+  docRef(collectionName, docId) {
+    return doc(db, this.resolveCollectionPath(collectionName), docId)
   }
 
   // ====================
@@ -55,7 +154,7 @@ export class FirestoreService {
 
   // Construire une query optimisée
   buildQuery(collectionName, options = {}) {
-    let q = collection(db, collectionName)
+    let q = this.collectionRef(collectionName)
 
     if (options.where) {
       options.where.forEach(whereClause => {
@@ -96,19 +195,53 @@ export class FirestoreService {
   validateClientData(data, rules) {
     const errors = []
 
-    if (!data.nom || data.nom.length < rules.NAME_MIN_LENGTH) {
-      errors.push(`Le nom doit contenir au moins ${rules.NAME_MIN_LENGTH} caractères`)
-    }
-
-    if (data.nom && data.nom.length > rules.NAME_MAX_LENGTH) {
+    // --- nom ---
+    if (!data.nom || typeof data.nom !== 'string') {
+      errors.push(`Le nom est requis`)
+    } else if (data.nom.length < rules.NAME_MIN_LENGTH) {
+      errors.push(`Le nom doit comporter au moins ${rules.NAME_MIN_LENGTH} caractères`)
+    } else if (data.nom.length > rules.NAME_MAX_LENGTH) {
       errors.push(`Le nom ne peut pas dépasser ${rules.NAME_MAX_LENGTH} caractères`)
     }
 
-    rules.REQUIRED_FIELDS.forEach(field => {
-      if (!data[field]) {
-        errors.push(`Le champ ${field} est requis`)
+    // --- prenom ---
+    if (!data.prenom || typeof data.prenom !== 'string') {
+      errors.push(`Le prénom est requis`)
+    } else if (data.prenom.length < rules.NAME_MIN_LENGTH) {
+      errors.push(`Le prénom doit comporter au moins ${rules.NAME_MIN_LENGTH} caractères`)
+    } else if (data.prenom.length > rules.NAME_MAX_LENGTH) {
+      errors.push(`Le prénom ne peut pas dépasser ${rules.NAME_MAX_LENGTH} caractères`)
+    }
+
+    // --- numeroPersonnel (optionnel) ---
+    // Aligné sur validClient() firestore.rules ligne 30-32 :
+    //   (!data.keys().hasAny(['numeroPersonnel']) ||
+    //    data.numeroPersonnel == '' ||
+    //    data.numeroPersonnel.matches('^[0-9+\\-\\s()/]{8,120}$'))
+    const personalNumber = data.numeroPersonnel
+    if (personalNumber !== undefined && personalNumber !== '') {
+      if (typeof personalNumber !== 'string' || !rules.PHONE_REGEX.test(personalNumber)) {
+        errors.push('Le numéro personnel doit être une chaîne de 8 à 120 caractères (chiffres, +, -, espaces, /, ())')
       }
-    })
+    }
+
+    // --- registeredStoreId ---
+    if (
+      !data.registeredStoreId ||
+      typeof data.registeredStoreId !== 'string' ||
+      data.registeredStoreId.trim() === ''
+    ) {
+      errors.push('Identifiant de boutique manquant ou invalide')
+    }
+
+    // --- registeredStoreName ---
+    if (
+      !data.registeredStoreName ||
+      typeof data.registeredStoreName !== 'string' ||
+      data.registeredStoreName.trim() === ''
+    ) {
+      errors.push('Nom de boutique manquant ou invalide')
+    }
 
     return { isValid: errors.length === 0, errors }
   }
@@ -116,8 +249,10 @@ export class FirestoreService {
   validateTransactionData(data, rules) {
     const errors = []
 
-    if (!data.montant || data.montant < rules.AMOUNT_MIN || data.montant > rules.AMOUNT_MAX) {
-      errors.push(`Le montant doit être entre ${rules.AMOUNT_MIN} et ${rules.AMOUNT_MAX}`)
+    if ('montant' in data) {
+      if (parseFcfaAmount(data.montant) === null) {
+        errors.push('Le montant doit être un entier strictement positif')
+      }
     }
 
     rules.REQUIRED_FIELDS.forEach(field => {
@@ -144,13 +279,27 @@ export class FirestoreService {
         throw new Error(`Données invalides: ${validation.errors.join(', ')}`)
       }
 
+      // Normaliser le montant en number pour les collections transactionnelles.
+      // validateTransactionData a déjà validé : parseFcfaAmount est ici sans risque.
+      const isTransactional =
+        collectionName === FIRESTORE_CONFIG.COLLECTIONS.DRAFTS ||
+        collectionName === FIRESTORE_CONFIG.COLLECTIONS.HISTORY
+
+      let dataToWrite = data
+      if (isTransactional && data.montant !== undefined) {
+        const parsedAmount = parseFcfaAmount(data.montant)
+        if (parsedAmount !== null) {
+          dataToWrite = { ...data, montant: parsedAmount }
+        }
+      }
+
       const enrichedData = {
-        ...data,
+        ...dataToWrite,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp()
       }
 
-      const docRef = await addDoc(collection(db, collectionName), enrichedData)
+      const docRef = await addDoc(this.collectionRef(collectionName), enrichedData)
       const result = { id: docRef.id, ...enrichedData }
 
       // Invalider le cache
@@ -169,7 +318,7 @@ export class FirestoreService {
   async updateDocument(collectionName, docId, updates) {
     return await withErrorHandling(async () => {
       // Vérifier d'abord que le document existe
-      const docRef = doc(db, collectionName, docId)
+      const docRef = this.docRef(collectionName, docId)
       const docSnap = await getDoc(docRef)
 
       if (!docSnap.exists()) {
@@ -200,7 +349,7 @@ export class FirestoreService {
    */
   async deleteDocument(collectionName, docId) {
     return await withErrorHandling(async () => {
-      await deleteDoc(doc(db, collectionName, docId))
+      await deleteDoc(this.docRef(collectionName, docId))
 
       // Invalider le cache
       cacheUtils.invalidateRelated('delete', collectionName, docId)
@@ -228,8 +377,8 @@ export class FirestoreService {
         this.metrics.cacheMisses++
       }
 
-      const docRef = doc(db, collectionName, docId)
-      const docSnap = await getDocs(query(collection(db, collectionName), where('__name__', '==', docRef)))
+      const docRef = this.docRef(collectionName, docId)
+      const docSnap = await getDocs(query(this.collectionRef(collectionName), where('__name__', '==', docRef)))
 
       if (docSnap.empty) {
         return null
@@ -291,27 +440,30 @@ export class FirestoreService {
         const { type, collection: collectionName, id, data } = operation
 
         switch (type) {
-          case 'create':
-            const newDocRef = doc(collection(db, collectionName))
+          case 'create': {
+            const newDocRef = doc(this.collectionRef(collectionName))
             batch.set(newDocRef, {
               ...data,
               createdAt: serverTimestamp(),
               updatedAt: serverTimestamp()
             })
             break
+          }
 
-          case 'update':
-            const updateDocRef = doc(db, collectionName, id)
+          case 'update': {
+            const updateDocRef = this.docRef(collectionName, id)
             batch.update(updateDocRef, {
               ...data,
               updatedAt: serverTimestamp()
             })
             break
+          }
 
-          case 'delete':
-            const deleteDocRef = doc(db, collectionName, id)
+          case 'delete': {
+            const deleteDocRef = this.docRef(collectionName, id)
             batch.delete(deleteDocRef)
             break
+          }
 
           default:
             throw new Error(`Unknown operation type: ${type}`)
@@ -342,8 +494,8 @@ export class FirestoreService {
    * Écouter les changements d'une collection en temps réel avec optimisations
    */
   subscribeToCollection(collectionName, callback, queryOptions = {}) {
-    return withErrorHandling(async () => {
-      const subscriptionKey = `${collectionName}_${JSON.stringify(queryOptions)}`
+    try {
+      const subscriptionKey = `${this.resolveCollectionPath(collectionName)}_${JSON.stringify(queryOptions)}`
 
       // Vérifier si on a déjà un listener pour cette requête exacte
       if (this.connectionPool.has(subscriptionKey)) {
@@ -425,7 +577,16 @@ export class FirestoreService {
 
       // Retourner une fonction pour se désabonner
       return () => this.unsubscribeCallback(subscriptionKey, callback)
-    }, `subscribeToCollection(${collectionName})`)
+    } catch (error) {
+      this.metrics.errors++
+      console.error(`Error in subscribeToCollection(${collectionName}):`, error)
+
+      if (callback?.onError) {
+        callback.onError(error)
+      }
+
+      return () => {}
+    }
   }
 
   /**
@@ -463,14 +624,8 @@ export class FirestoreService {
    * Désabonner tous les listeners
    */
   unsubscribeAll() {
-    // Anciens listeners (compatibilité)
-    this.listeners.forEach((unsubscribe, collectionName) => {
-      unsubscribe()
-    })
-    this.listeners.clear()
-
-    // Nouveaux listeners optimisés
-    this.connectionPool.forEach((listenerInfo, subscriptionKey) => {
+    // Listeners optimisés
+    this.connectionPool.forEach((listenerInfo, _subscriptionKey) => {
       listenerInfo.unsubscribe()
     })
     this.connectionPool.clear()
@@ -483,13 +638,6 @@ export class FirestoreService {
    * Désabonner un listener spécifique
    */
   unsubscribeFromCollection(collectionName) {
-    // Legacy support
-    const unsubscribe = this.listeners.get(collectionName)
-    if (unsubscribe) {
-      unsubscribe()
-      this.listeners.delete(collectionName)
-    }
-
     // Optimized listeners
     const keysToRemove = []
     this.connectionPool.forEach((listenerInfo, key) => {
@@ -518,13 +666,101 @@ export class FirestoreService {
     return {
       ...this.metrics,
       cacheStats: cacheManager.getStats(),
-      activeListeners: this.connectionPool.size + this.listeners.size,
+      activeListeners: this.connectionPool.size,
       connectionPoolSize: this.connectionPool.size,
-      legacyListenersSize: this.listeners.size,
       cacheHitRatio: this.metrics.cacheHits > 0
         ? (this.metrics.cacheHits / (this.metrics.cacheHits + this.metrics.cacheMisses))
-        : 0
+        : 0,
+      legacyListenersSize: 0
     }
+  }
+
+  getNetworkBalanceDocRef() {
+    return this._balanceService.getNetworkBalanceDocRef()
+  }
+
+  normalizeNetworkBalances(data = {}) {
+    return _normalizeNetworkBalancesFn(data)
+  }
+
+  adjustBalanceValue(balances, network, field, delta) {
+    return _adjustBalanceValueFn(balances, network, field, delta)
+  }
+
+  applyLiquidityDelta(balances, delta) {
+    return _applyLiquidityDeltaFn(balances, delta)
+  }
+
+  normalizeTransactionLabel(value) {
+    return _normalizeTransactionLabelFn(value)
+  }
+
+  isDepositType(type) {
+    return _isDepositTypeFn(type)
+  }
+
+  isWithdrawalType(type) {
+    return _isWithdrawalTypeFn(type)
+  }
+
+  isCreditType(type) {
+    return _isCreditTypeFn(type)
+  }
+
+  isPendingStatus(status) {
+    return _isPendingStatusFn(status)
+  }
+
+  isValidatedStatus(status) {
+    return _isValidatedStatusFn(status)
+  }
+
+  applyInitialTransactionImpact(balances, transactionData) {
+    return _applyInitialTransactionImpactFn(balances, transactionData)
+  }
+
+  reverseInitialTransactionImpact(balances, transactionData) {
+    return _reverseInitialTransactionImpactFn(balances, transactionData)
+  }
+
+  _reversePendingOnlyImpact(balances, type, reseau, amount) {
+    return _reversePendingOnlyImpactFn(balances, type, reseau, amount)
+  }
+
+  _reverseDirectValidatedImpact(balances, type, reseau, amount) {
+    return _reverseDirectValidatedImpactFn(balances, type, reseau, amount)
+  }
+
+  reverseHistoryTransactionImpact(currentBalances, historyData) {
+    return _reverseHistoryTransactionImpactFn(currentBalances, historyData)
+  }
+
+  applySettlementImpact(balances, transactionData, paymentMethod) {
+    return _applySettlementImpactFn(balances, transactionData, paymentMethod)
+  }
+
+  getSettlementActionFromStatus(status) {
+    return _getSettlementActionFromStatusFn(status)
+  }
+
+  validateSettlementAction(transactionType, action) {
+    return _validateSettlementActionFn(transactionType, action)
+  }
+
+  async setNetworkBalances(balances) {
+    return this._balanceService.setNetworkBalances(balances)
+  }
+
+  async ensureNetworkBalances(initialBalances) {
+    return this._balanceService.ensureNetworkBalances(initialBalances)
+  }
+
+  async setNetworkBalance(network, type, amount) {
+    return this._balanceService.setNetworkBalance(network, type, amount)
+  }
+
+  subscribeToNetworkBalances(callback) {
+    return this._balanceService.subscribeToNetworkBalances(callback)
   }
 
   /**
@@ -575,17 +811,58 @@ export class FirestoreService {
 
   // CLIENTS
   async getClients() {
-    return this.getCollection(FIRESTORE_CONFIG.COLLECTIONS.CLIENTS)
+    this.requireActiveStore()
+    return this.getCollection(FIRESTORE_CONFIG.COLLECTIONS.CLIENTS, {
+      orderByField: 'createdAt',
+      orderDirection: 'desc'
+    })
   }
 
   async addClient(clientData) {
+    const activeStore = this.requireActiveStore()
+
+    if (!activeStore?.id || !activeStore?.name) {
+      throw new Error('Boutique active non disponible pour la création du client')
+    }
+
+    // Anti-doublon : un même numéro/code agent (champ `orange`) ne peut être enregistré
+    // qu'une seule fois par boutique. On ignore les valeurs vides (champ facultatif).
+    // La collection `clients` est globale et isolée par `registeredStoreId` ⇒ on filtre
+    // sur les deux champs (deux égalités → aucun index composite requis).
+    const agentCode = String(clientData?.orange ?? '').trim()
+    if (agentCode) {
+      const existing = await this.getCollection(
+        FIRESTORE_CONFIG.COLLECTIONS.CLIENTS,
+        {
+          where: [
+            { field: 'orange', operator: '==', value: agentCode },
+            { field: 'registeredStoreId', operator: '==', value: activeStore.id },
+          ],
+          limitCount: 1,
+        },
+        false, // pas de cache : on veut l'état réel avant écriture
+      )
+      if (existing.length > 0) {
+        throw new Error('Un client avec ce numéro/code agent existe déjà dans cette boutique.')
+      }
+    }
+
+    // Les champs d'appartenance à la boutique sont toujours imposés par le service
+    // (jamais hérités des données du formulaire) pour aligner avec la règle Firestore :
+    //   allow create: if ... request.resource.data.registeredStoreId == profile().storeId
     return this.addDocument(FIRESTORE_CONFIG.COLLECTIONS.CLIENTS, {
       ...clientData,
+      // On stocke le numéro/code agent normalisé (trim) pour que l'anti-doublon
+      // ci-dessus, qui compare la valeur trimmée, reste fiable dans le temps.
+      ...(clientData?.orange !== undefined ? { orange: agentCode } : {}),
+      registeredStoreId: activeStore.id,
+      registeredStoreName: activeStore.name,
       dateAjout: new Date().toLocaleDateString('fr-FR')
     })
   }
 
   async updateClient(clientId, updates) {
+    this.requireActiveStore()
     return this.updateDocument(FIRESTORE_CONFIG.COLLECTIONS.CLIENTS, clientId, updates)
   }
 
@@ -595,7 +872,8 @@ export class FirestoreService {
 
   subscribeToClients(callback) {
     // Version simplifiée qui bypasse le système complexe
-    const collectionRef = collection(db, FIRESTORE_CONFIG.COLLECTIONS.CLIENTS)
+    this.requireActiveStore()
+    const collectionRef = this.collectionRef(FIRESTORE_CONFIG.COLLECTIONS.CLIENTS)
 
     return onSnapshot(collectionRef,
       (snapshot) => {
@@ -616,176 +894,58 @@ export class FirestoreService {
     )
   }
 
-  // DRAFTS (Transactions non terminées)
+  // DRAFTS (Transactions non terminées) — délèguent à DraftService
+
   async getDrafts() {
-    return this.getCollection(FIRESTORE_CONFIG.COLLECTIONS.DRAFTS)
+    return this._draftService.getDrafts()
   }
 
   async addDraft(transactionData) {
-    return this.addDocument(FIRESTORE_CONFIG.COLLECTIONS.DRAFTS, {
-      ...transactionData,
-      statut: FIRESTORE_CONFIG.STATUS.PENDING,
-      date: new Date().toLocaleDateString('fr-FR')
-    })
+    return this._draftService.addDraft(transactionData)
   }
 
   async updateDraft(draftId, updates) {
-    return this.updateDocument(FIRESTORE_CONFIG.COLLECTIONS.DRAFTS, draftId, updates)
+    return this._draftService.updateDraft(draftId, updates)
   }
 
   async deleteDraft(draftId) {
-    return this.deleteDocument(FIRESTORE_CONFIG.COLLECTIONS.DRAFTS, draftId)
+    return this._draftService.deleteDraft(draftId)
   }
 
   subscribeToDrafts(callback) {
-    const collectionRef = collection(db, FIRESTORE_CONFIG.COLLECTIONS.DRAFTS)
-
-    return onSnapshot(collectionRef,
-      (snapshot) => {
-        try {
-          const documents = snapshot.docs.map(doc => ({
-            id: doc.id,
-            ...doc.data()
-          }))
-          callback(documents)
-        } catch (error) {
-          console.error('Drafts snapshot processing error:', error)
-        }
-      },
-      (error) => {
-        console.error('Drafts subscription error:', error)
-      }
-    )
+    return this._draftService.subscribeToDrafts(callback)
   }
 
-  // HISTORY (Transactions terminées)
+  // HISTORY (Transactions terminées) — délèguent à HistoryService
+
   async getHistory() {
-    return this.getCollection(FIRESTORE_CONFIG.COLLECTIONS.HISTORY)
+    return this._historyService.getHistory()
   }
 
   async addToHistory(transactionData) {
-    return this.addDocument(FIRESTORE_CONFIG.COLLECTIONS.HISTORY, {
-      ...transactionData,
-      date: new Date().toLocaleDateString('fr-FR')
-    })
+    return this._historyService.addToHistory(transactionData)
+  }
+
+  async addTransaction(transactionData) {
+    return this._draftService.addTransaction(transactionData)
   }
 
   async deleteFromHistory(historyId) {
-    return this.deleteDocument(FIRESTORE_CONFIG.COLLECTIONS.HISTORY, historyId)
+    return this._historyService.deleteFromHistory(historyId)
   }
 
   subscribeToHistory(callback, filters = {}) {
-    let queryOptions = {
-      // ⚠️ Pas de orderByField pour inclure TOUS les éléments d'historique, même sans createdAt
-      // orderByField: 'createdAt',
-      // orderDirection: 'desc'
-    }
-
-    // Ajouter des filtres si spécifiés
-    if (filters.clientId || filters.dateRange) {
-      queryOptions.where = []
-
-      if (filters.clientId) {
-        queryOptions.where.push({
-          field: 'clientId',
-          operator: '==',
-          value: filters.clientId
-        })
-      }
-
-      if (filters.dateRange) {
-        if (filters.dateRange.start) {
-          queryOptions.where.push({
-            field: 'createdAt',
-            operator: '>=',
-            value: filters.dateRange.start
-          })
-        }
-        if (filters.dateRange.end) {
-          queryOptions.where.push({
-            field: 'createdAt',
-            operator: '<=',
-            value: filters.dateRange.end
-          })
-        }
-      }
-    }
-
-    return this.subscribeToCollection('history', callback, queryOptions)
+    return this._historyService.subscribeToHistory(callback, filters)
   }
 
   // Helper pour mapper les méthodes de paiement aux réseaux
   mapPaymentMethodToNetwork(paymentMethod) {
-    const mapping = {
-      'Orange Money': 'Orange',
-      'Moov Money': 'Moov',
-      'Sank Money': 'Sank',
-      'Coris Money': 'Coris',
-      'Telecel Money': 'Telecel',
-      'Cash': 'Liquidite'
-    }
-    return mapping[paymentMethod] || paymentMethod
+    return _mapPaymentMethodToNetworkFn(paymentMethod)
   }
 
-  // VALIDATION DE TRANSACTION (Drafts → History)
-  async validateTransaction(draftId, customStatus = 'Validée', selectedPaymentMethod = null) {
-    try {
-      // 1. Récupérer la transaction draft directement par ID
-      const draftDocRef = doc(db, 'drafts', draftId)
-      const draftDoc = await getDoc(draftDocRef)
-
-      if (!draftDoc.exists()) {
-        console.warn(`Transaction draft ${draftId} n'existe pas ou a déjà été supprimée`)
-        return false
-      }
-
-      const transactionData = draftDoc.data()
-
-      // 2. Vérifier que les données sont valides avant de les ajouter à l'historique
-      if (!transactionData.clientId || !transactionData.type || !transactionData.montant) {
-        console.warn(`Transaction draft ${draftId} a des données incomplètes:`, transactionData)
-        return false
-      }
-
-      // 3. Extraire la méthode de paiement du statut si pas fournie explicitement
-      let effectivePaymentMethod = selectedPaymentMethod
-      if (!effectivePaymentMethod && customStatus !== 'Validée') {
-        // Extraire de "Payé par Orange Money" => "Orange Money"
-        const match = customStatus.match(/(?:Payé|Remboursé|Encaissé) par (.+)$/)
-        if (match) {
-          effectivePaymentMethod = match[1]
-        }
-      }
-
-      // 4. Ajouter à l'historique avec le nouveau statut et méthode de paiement
-      const effectiveNetworkMapped = effectivePaymentMethod ? this.mapPaymentMethodToNetwork(effectivePaymentMethod) : transactionData.reseau
-
-      const historyData = {
-        ...transactionData,
-        statut: customStatus,
-        paymentMethod: effectivePaymentMethod,
-        effectiveNetwork: effectiveNetworkMapped,
-        validatedAt: serverTimestamp()
-      }
-
-      // === OPTIMISATION : UTILISER BATCH POUR OPÉRATIONS ATOMIQUES ===
-      const batch = writeBatch(db)
-
-      // Ajouter à l'historique
-      const historyRef = doc(collection(db, FIRESTORE_CONFIG.COLLECTIONS.HISTORY))
-      batch.set(historyRef, historyData)
-
-      // Supprimer des drafts
-      batch.delete(draftDocRef)
-
-      // Exécuter le batch (1 seule opération réseau au lieu de 2)
-      await batch.commit()
-
-      return true
-    } catch (error) {
-      console.error('Transaction validation error:', error)
-      throw error
-    }
+  // VALIDATION DE TRANSACTION (Drafts → History) — délègue à DraftService
+  async validateTransaction(draftId, customStatus = 'Validée', selectedPaymentMethod = null, amountOverride = null) {
+    return this._draftService.validateTransaction(draftId, customStatus, selectedPaymentMethod, amountOverride)
   }
 
   // MIGRATION DES DONNÉES LOCALSTORAGE
@@ -832,7 +992,12 @@ export class FirestoreService {
       for (const transaction of pendingTransactions) {
         const fixedTransaction = fixTransactionClientId(transaction)
         if (fixedTransaction) {
-          await this.addDraft(fixedTransaction)
+          const validatedAmount = parseFcfaAmount(fixedTransaction.montant)
+          if (validatedAmount === null) {
+            console.warn('Migration : transaction ignorée — montant FCFA invalide :', fixedTransaction)
+            continue
+          }
+          await this.addDraft({ ...fixedTransaction, montant: validatedAmount })
         }
       }
 
@@ -840,7 +1005,12 @@ export class FirestoreService {
       for (const transaction of completedTransactions) {
         const fixedTransaction = fixTransactionClientId(transaction)
         if (fixedTransaction) {
-          await this.addToHistory(fixedTransaction)
+          const validatedAmount = parseFcfaAmount(fixedTransaction.montant)
+          if (validatedAmount === null) {
+            console.warn('Migration : transaction ignorée — montant FCFA invalide :', fixedTransaction)
+            continue
+          }
+          await this.addToHistory({ ...fixedTransaction, montant: validatedAmount })
         }
       }
 

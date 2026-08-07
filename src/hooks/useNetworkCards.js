@@ -26,35 +26,33 @@ export const useNetworkCards = () => {
   }
 
   // Fonction pour éditer le stock d'un réseau
-  const updateStock = (network, amount) => {
-    updateNetwork(network, 'stock', amount)
-  }
+  const updateStock = (network, amount) => updateNetwork(network, 'stock', amount)
 
   // === FONCTIONS SELON LE CAHIER DE CHARGES ===
 
   // Ajouter au stock d'un réseau (+)
   const addToStock = (network, amount) => {
     const currentStock = networkData[network]?.stock || 0
-    updateNetwork(network, 'stock', currentStock + amount)
+    return updateNetwork(network, 'stock', currentStock + amount)
   }
 
   // Retirer du stock d'un réseau (-)
   const removeFromStock = (network, amount) => {
     const currentStock = networkData[network]?.stock || 0
-    updateNetwork(network, 'stock', Math.max(0, currentStock - amount))
+    return updateNetwork(network, 'stock', Math.max(0, currentStock - amount))
   }
 
   // Ajouter à la liquidité centrale (+)
   const addToLiquidity = (amount) => {
     // Ajouter à la liquidité de n'importe quel réseau (sera sommée dans totalLiquidite)
     // On utilise un réseau fictif pour stocker la liquidité centrale
-    const currentLiquidity = totalLiquidite
     // Distribuer l'ajout sur le premier réseau disponible
     const firstNetwork = Object.keys(networkData)[0]
     if (firstNetwork) {
       const currentNetworkLiquidity = networkData[firstNetwork]?.liquidite || 0
-      updateNetwork(firstNetwork, 'liquidite', currentNetworkLiquidity + amount)
+      return updateNetwork(firstNetwork, 'liquidite', currentNetworkLiquidity + amount)
     }
+    return Promise.resolve()
   }
 
   // Retirer de la liquidité centrale (-)
@@ -62,16 +60,20 @@ export const useNetworkCards = () => {
     // Retirer de la liquidité en commençant par le réseau qui a le plus de liquidité
     let remainingToRemove = amount
 
+    const updates = []
+
     for (const [network, data] of Object.entries(networkData)) {
       if (remainingToRemove <= 0) break
 
       const networkLiquidity = data.liquidite || 0
       if (networkLiquidity > 0) {
         const toRemoveFromThis = Math.min(networkLiquidity, remainingToRemove)
-        updateNetwork(network, 'liquidite', networkLiquidity - toRemoveFromThis)
+        updates.push(updateNetwork(network, 'liquidite', networkLiquidity - toRemoveFromThis))
         remainingToRemove -= toRemoveFromThis
       }
     }
+
+    return Promise.all(updates)
   }
 
   // Obtenir le stock d'un réseau (pour validation formulaire)
@@ -84,21 +86,22 @@ export const useNetworkCards = () => {
     return totalLiquidite
   }
 
+  const getLiquidite = () => {
+    return totalLiquidite
+  }
+
   // Éditer la liquidité totale (pour la carte Liquidité)
   const updateLiquidity = (newTotalAmount) => {
     const currentTotal = totalLiquidite
     const difference = newTotalAmount - currentTotal
 
-    if (difference === 0) return // Aucun changement
+    if (difference === 0) return Promise.resolve() // Aucun changement
 
-    // Distribuer la différence sur le premier réseau disponible
-    // (comme pour addToLiquidity)
-    const firstNetwork = Object.keys(networkData)[0]
-    if (firstNetwork) {
-      const currentNetworkLiquidity = networkData[firstNetwork]?.liquidite || 0
-      const newNetworkLiquidity = Math.max(0, currentNetworkLiquidity + difference)
-      updateNetwork(firstNetwork, 'liquidite', newNetworkLiquidity)
+    if (difference > 0) {
+      return addToLiquidity(difference)
     }
+
+    return removeFromLiquidity(Math.abs(difference))
   }
 
   // Formater un montant pour affichage
@@ -119,6 +122,7 @@ export const useNetworkCards = () => {
     addToLiquidity,
     removeFromLiquidity,
     getStock,
+    getLiquidite,
     getTotalLiquidity,
     formatAmount
   }

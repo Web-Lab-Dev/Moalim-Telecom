@@ -1,12 +1,34 @@
 import { useState, useEffect, useContext, createContext } from 'react'
 import { STORAGE_KEYS } from '../constants'
 import { firestoreService } from '../services/firestore'
+import { parsefrenchDate } from '../utils/helpers.js'
 import { AuthContext } from './AuthContext'
 
 export const ClientsContext = createContext()
 
+/**
+ * Horodatage (ms) d'enregistrement d'un client, pour le tri décroissant
+ * (le dernier enregistré en haut). Priorité au Timestamp Firestore `createdAt` ;
+ * repli sur `dateAjout` (format FR "JJ/MM/AAAA"). L'abonnement temps réel
+ * (`subscribeToClients`) ne pose pas d'`orderBy` → on trie côté client, sans
+ * dépendre d'un index ni exclure les anciens documents sans `createdAt`.
+ */
+const clientTimestamp = (c) => {
+  if (c?.createdAt?.toMillis) return c.createdAt.toMillis()
+  if (c?.createdAt) {
+    const t = new Date(c.createdAt).getTime()
+    if (!Number.isNaN(t)) return t
+  }
+  const parsed = parsefrenchDate(c?.dateAjout)
+  return parsed ? parsed.getTime() : 0
+}
+
+/** Tri décroissant par date d'enregistrement. Exporté pour test. */
+export const sortClientsByRegistrationDesc = (list) =>
+  [...list].sort((a, b) => clientTimestamp(b) - clientTimestamp(a))
+
 export function ClientsProvider({ children }) {
-  const { currentUser: user, loading: authLoading } = useContext(AuthContext)
+  const { currentUser: user, userProfile, activeStore, loading: authLoading } = useContext(AuthContext)
   const [clients, setClients] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
@@ -19,7 +41,7 @@ export function ClientsProvider({ children }) {
     }
 
     // Si pas d'utilisateur connecté, ne pas essayer de charger depuis Firestore
-    if (!user) {
+    if (!user || !userProfile?.storeId || activeStore?.id !== userProfile.storeId) {
       setClients([])
       setLoading(false)
       return
@@ -61,7 +83,8 @@ export function ClientsProvider({ children }) {
               array.findIndex(c => c.id === client.id) === index
             )
 
-            setClients(uniqueClients)
+            // Tri décroissant : le dernier client enregistré apparaît en haut.
+            setClients(sortClientsByRegistrationDesc(uniqueClients))
             setLoading(false)
             setError(null)
           }
@@ -90,12 +113,19 @@ export function ClientsProvider({ children }) {
         clearTimeout(loadingTimeout)
       }
     }
-  }, [user, authLoading])
+  }, [user, userProfile?.storeId, activeStore?.id, authLoading])
+
 
   const addClient = async (newClient) => {
     try {
       setError(null)
-      await firestoreService.addClient(newClient)
+      await firestoreService.addClient({
+        ...newClient,
+        registeredBy: user?.uid,
+        registeredByEmail: user?.email,
+        registeredStoreId: userProfile?.storeId,
+        registeredStoreName: activeStore?.name || userProfile?.storeName
+      })
       // La mise à jour de l'état se fera automatiquement via onSnapshot
     } catch (error) {
       console.error('Client creation error:', error)

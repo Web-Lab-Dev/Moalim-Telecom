@@ -37,7 +37,7 @@ export const initializeApp = () => {
       // Détecter la performance de chargement
       window.addEventListener('load', () => {
         if (performance.timing) {
-          const loadTime = performance.timing.loadEventEnd - performance.timing.navigationStart
+          performance.timing.loadEventEnd - performance.timing.navigationStart
         }
       })
 
@@ -45,7 +45,7 @@ export const initializeApp = () => {
       document.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'hidden') {
           // Envoyer les métriques avant de quitter
-          const metrics = performanceMonitor.exportMetrics()
+          performanceMonitor.exportMetrics()
         }
       })
     }

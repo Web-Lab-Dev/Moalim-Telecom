@@ -1,16 +1,15 @@
-# Moalim Telecom CRM
+# AKAYIS CRM
 
-Application CRM complète pour la gestion des clients et transactions de Moalim Telecom.
+Application CRM complète pour la gestion des clients et transactions de AKAYIS.
 
 ## 🚀 Fonctionnalités
 
 - **Gestion Clients** : Ajout, modification, recherche de clients
 - **Transactions** : Suivi des transactions avec historique complet
 - **Dashboard** : Statistiques et graphiques en temps réel
-- **Thèmes personnalisables** : 4 thèmes intégrés + personnalisation
+- **Thème sombre par défaut** : interface sobre et stable
 - **PWA** : Installation sur mobile et desktop + mode hors ligne
 - **Multi-réseaux** : Support Orange, Moov, MTN, Telecel
-- **Chatbot intégré** : Assistant pour rappels et informations
 - **Export Excel** : Export des données clients et transactions
 
 ## 📱 Progressive Web App (PWA)
@@ -41,7 +40,7 @@ L'application peut être installée sur n'importe quel appareil :
 1. **Cloner le projet**
 ```bash
 git clone <votre-repo>
-cd "Moalim 2.2"
+cd akayis-crm
 ```
 
 2. **Installer les dépendances**
@@ -53,13 +52,14 @@ npm install
 
 Créer un fichier `.env` à la racine :
 ```env
+VITE_CLIENT_ID=identifiant_client_unique
+VITE_FIRESTORE_USE_CLIENT_NAMESPACE=true
 VITE_FIREBASE_API_KEY=votre_api_key
 VITE_FIREBASE_AUTH_DOMAIN=votre_project.firebaseapp.com
 VITE_FIREBASE_PROJECT_ID=votre_project_id
 VITE_FIREBASE_STORAGE_BUCKET=votre_project.firebasestorage.app
 VITE_FIREBASE_MESSAGING_SENDER_ID=votre_sender_id
 VITE_FIREBASE_APP_ID=votre_app_id
-VITE_N8N_WEBHOOK_URL=votre_webhook_n8n (optionnel)
 ```
 
 4. **Lancer en dev**
@@ -90,19 +90,15 @@ npm run preview
 3. Configurer les variables d'environnement dans Vercel
 4. Déployer automatiquement à chaque push
 
-### Déploiement sur Netlify
-
-1. Build local : `npm run build`
-2. Drag & drop du dossier `dist` sur Netlify
-3. Ou connecter via Git avec le fichier `netlify.toml` inclus
-
 ## 📂 Structure du projet
 
 ```
-Moalim 2.2/
+akayis-crm/
 ├── public/              # Assets statiques
-│   ├── pwa-*.png       # Icônes PWA
-│   └── bg-*.png        # Images de fond thèmes
+│   ├── pwa-*.png       # Icônes PWA AKAYIS
+│   ├── akayis-logo.*   # Logo complet AKAYIS
+│   ├── akayis-mark.svg # Marque/icône AKAYIS
+│   └── akayis-bg.*     # Image de fond thème AKAYIS
 ├── src/
 │   ├── components/     # Composants React
 │   ├── config/         # Configuration (Firebase)
@@ -111,7 +107,6 @@ Moalim 2.2/
 │   ├── pages/          # Pages principales
 │   └── utils/          # Utilitaires
 ├── .env                # Variables (ne pas commit!)
-├── netlify.toml        # Config Netlify
 ├── vercel.json         # Config Vercel
 └── vite.config.js      # Config Vite + PWA
 ```
@@ -147,4 +142,4 @@ Moalim 2.2/
 
 ## 📄 Licence
 
-Propriété de Moalim Telecom
+Propriété de AKAYIS

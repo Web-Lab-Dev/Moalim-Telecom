@@ -1,11 +1,31 @@
 import { createContext, useContext, useState, useCallback, useEffect } from 'react'
-import { generateTransactionId, formatDateToFrench, getTransactionStyles, getAvailableActions } from '../utils/helpers.js'
+import { getTransactionStyles, getAvailableActions, isDraftSettling, parsefrenchDate } from '../utils/helpers.js'
 import { STORAGE_KEYS } from '../constants/index.js'
 import { firestoreService } from '../services/firestore'
+import { addTransactionPayment, addTransactionRefund } from '../services/settlementService'
 import { AuthContext } from './AuthContext'
-import { useNetworkConfig } from './NetworkConfigContext'
 
 const TransactionsContext = createContext()
+
+/**
+ * Horodatage (ms) d'un élément d'historique pour le tri décroissant.
+ * Priorité au Timestamp Firestore `createdAt` ; repli sur la date FR `date`
+ * ("DD/MM/YYYY HH:mm"). On ne dépend d'aucun orderBy Firestore (le service
+ * n'en pose pas volontairement, pour inclure TOUS les éléments).
+ */
+const historyTimestamp = (item) => {
+  if (item?.createdAt?.toMillis) return item.createdAt.toMillis()
+  if (item?.createdAt) {
+    const t = new Date(item.createdAt).getTime()
+    if (!Number.isNaN(t)) return t
+  }
+  const parsed = parsefrenchDate(item?.date)
+  return parsed ? parsed.getTime() : 0
+}
+
+/** Tri décroissant (le dernier enregistré en haut). Exporté pour test. */
+export const sortHistoryDesc = (list) =>
+  [...list].sort((a, b) => historyTimestamp(b) - historyTimestamp(a))
 
 export const useTransactions = () => {
   const context = useContext(TransactionsContext)
@@ -16,7 +36,7 @@ export const useTransactions = () => {
 }
 
 export const TransactionsProvider = ({ children }) => {
-  const { currentUser: user, loading: authLoading } = useContext(AuthContext)
+  const { currentUser: user, userProfile, activeStore, loading: authLoading } = useContext(AuthContext)
 
   // États pour les deux collections Firestore
   const [pendingTransactions, setPendingTransactions] = useState([])
@@ -33,7 +53,7 @@ export const TransactionsProvider = ({ children }) => {
     }
 
     // Si pas d'utilisateur connecté, ne pas essayer de charger depuis Firestore
-    if (!user) {
+    if (!user || !userProfile?.storeId || activeStore?.id !== userProfile.storeId) {
       setPendingTransactions([])
       setCompletedTransactions([])
       setLoading(false)
@@ -84,7 +104,8 @@ export const TransactionsProvider = ({ children }) => {
             const uniqueHistory = historyData.filter((history, index, array) =>
               array.findIndex(h => h.id === history.id) === index
             )
-            setCompletedTransactions(uniqueHistory)
+            // Tri décroissant par date d'enregistrement : le dernier en haut.
+            setCompletedTransactions(sortHistoryDesc(uniqueHistory))
           }
         })
 
@@ -101,7 +122,8 @@ export const TransactionsProvider = ({ children }) => {
             const savedPending = localStorage.getItem(STORAGE_KEYS.PENDING_TRANSACTIONS)
             const savedCompleted = localStorage.getItem(STORAGE_KEYS.COMPLETED_TRANSACTIONS)
             setPendingTransactions(savedPending ? JSON.parse(savedPending) : [])
-            setCompletedTransactions(savedCompleted ? JSON.parse(savedCompleted) : [])
+            // Même tri décroissant qu'en mode nominal, pour une cohérence d'affichage.
+            setCompletedTransactions(savedCompleted ? sortHistoryDesc(JSON.parse(savedCompleted)) : [])
           } catch {
             setPendingTransactions([])
             setCompletedTransactions([])
@@ -121,7 +143,7 @@ export const TransactionsProvider = ({ children }) => {
         unsubscribeHistory()
       }
     }
-  }, [user, authLoading])
+  }, [user, userProfile?.storeId, activeStore?.id, authLoading])
 
   const addTransaction = useCallback(async (transactionData) => {
     try {
@@ -129,21 +151,24 @@ export const TransactionsProvider = ({ children }) => {
       const transaction = {
         ...transactionData,
         statut: transactionData.statut || 'Non Terminées',
-        userEmail: user?.email || 'Utilisateur inconnu' // Ajouter l'email de l'utilisateur connecté
+        storeId: userProfile?.storeId,
+        storeName: activeStore?.name || userProfile?.storeName,
+        role: userProfile?.role,
+        operatorId: user?.uid,
+        operatorName: userProfile?.name || user?.displayName || user?.email,
+        operatorEmail: user?.email || 'Utilisateur inconnu',
+        userId: user?.uid,
+        userEmail: user?.email || 'Utilisateur inconnu'
       }
 
-      if (transaction.statut === 'Non Terminées') {
-        await firestoreService.addDraft(transaction)
-      } else {
-        await firestoreService.addToHistory(transaction)
-      }
+      await firestoreService.addTransaction(transaction)
       // La mise à jour de l'état se fera automatiquement via onSnapshot
     } catch (error) {
       console.error('Erreur lors de l\'ajout de la transaction:', error)
       setError(error.message)
       throw error
     }
-  }, [user])
+  }, [activeStore?.name, user, userProfile?.name, userProfile?.role, userProfile?.storeId, userProfile?.storeName])
 
   const updateTransaction = useCallback(async (id, updates) => {
     try {
@@ -157,30 +182,47 @@ export const TransactionsProvider = ({ children }) => {
     }
   }, [])
 
-  const validateTransaction = useCallback(async (id, customStatus = 'Validée', selectedPaymentMethod = null) => {
+  const validateTransaction = useCallback(async (id, customStatus = 'Validée', selectedPaymentMethod = null, amountOverride = null) => {
     try {
       setError(null)
 
-      // AVANT la validation Firestore, récupérer les données de la transaction
-      const draftTransaction = pendingTransactions.find(t => t.id === id)
-
-      const success = await firestoreService.validateTransaction(id, customStatus, selectedPaymentMethod)
+      const success = await firestoreService.validateTransaction(id, customStatus, selectedPaymentMethod, amountOverride)
       if (!success) {
         console.warn(`Transaction ${id} n'a pas pu être validée (probablement déjà supprimée)`)
         return false
       }
 
-      // L'impact des transactions validées avec méthode de paiement est maintenant géré
-      // DIRECTEMENT par les boutons dans TransactionTable.jsx
-      // Plus besoin de logique d'impact ici !
-
       return true
     } catch (error) {
       console.error('Erreur lors de la validation de la transaction:', error)
       setError(error.message)
-      return false
+      throw error
     }
-  }, [pendingTransactions])
+  }, [])
+
+  const addPaymentTranche = useCallback(async (draftId, amount, paymentMethod, idempotencyKey) => {
+    try {
+      setError(null)
+      await addTransactionPayment({ draftId, amount, paymentMethod, idempotencyKey })
+      return true
+    } catch (error) {
+      console.error('Erreur de règlement (paiement):', error)
+      setError(error?.message || 'Erreur lors du paiement')
+      throw error
+    }
+  }, [])
+
+  const addRefundTranche = useCallback(async (draftId, amount, paymentMethod, idempotencyKey) => {
+    try {
+      setError(null)
+      await addTransactionRefund({ draftId, amount, paymentMethod, idempotencyKey })
+      return true
+    } catch (error) {
+      console.error('Erreur de règlement (remboursement):', error)
+      setError(error?.message || 'Erreur lors du remboursement')
+      throw error
+    }
+  }, [])
 
   const deleteTransaction = useCallback(async (id) => {
     try {
@@ -210,7 +252,14 @@ export const TransactionsProvider = ({ children }) => {
   }, [])
 
   const getActionButtons = useCallback((transaction) => {
-    return getAvailableActions(transaction.type)
+    const actions = getAvailableActions(transaction.type)
+    // Dès qu'un règlement est engagé, `type`/`montant`/`clientId` sont figés côté
+    // règles Firestore : on masque donc « Modifier » pour rester cohérent avec le
+    // serveur (les tranches restent accessibles via Encaisser/Payer/Rembourser).
+    if (isDraftSettling(transaction)) {
+      return { ...actions, modifier: false }
+    }
+    return actions
   }, [])
 
   const getTransactionStylesFunc = useCallback((type) => {
@@ -226,6 +275,8 @@ export const TransactionsProvider = ({ children }) => {
     addTransaction,
     updateTransaction,
     validateTransaction,
+    addPaymentTranche,
+    addRefundTranche,
     deleteTransaction,
     startEditTransaction,
     clearEditTransaction,

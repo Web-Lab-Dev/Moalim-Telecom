@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, useEffect, useMemo } from 'react'
+import { createContext, useContext, useState, useMemo } from 'react'
 import { THEMES, DEFAULT_THEME, STORAGE_KEY } from '../constants/themes.js'
 
 const ThemeContext = createContext()

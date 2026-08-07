@@ -1,4 +1,5 @@
 import { useNetworkCards } from './useNetworkCards'
+import { parseFcfaAmount } from '../utils/fcfaAmount.js'
 
 /**
  * Hook de compatibilité pour maintenir l'interface existante
@@ -11,17 +12,23 @@ export const useSimpleNetworkData = () => {
 
   // Interface de compatibilité pour le formulaire
   const validateAmount = (network, amount, transactionType) => {
-    const numericAmount = parseFloat(amount) || 0
+    const numericAmount = parseFcfaAmount(amount)
+    const normalizedType = String(transactionType || '')
+      .trim()
+      .normalize('NFD')
+      .replace(/[̀-ͯ]/g, '')
+      .toLowerCase()
 
-    if (numericAmount <= 0) {
+    if (numericAmount === null) {
       return {
         isValid: false,
         message: 'Le montant doit être supérieur à 0'
       }
     }
 
-    // Pour les dépôts et crédits, vérifier le stock disponible
-    if (transactionType === 'Dépôt' || transactionType === 'Crédit') {
+    // Pour les dépôts, vérifier uniquement le stock du réseau.
+    // Les retraits sont contrôlés avec la liquidité dans TransactionForm.
+    if (normalizedType === 'depot' || normalizedType === 'credit') {
       const networkStock = getStock(network)
 
       if (numericAmount > networkStock) {

@@ -1,4 +1,7 @@
 import { createContext, useContext, useState, useCallback, useEffect } from 'react'
+import { getStorageKey } from '../config/clientIsolation'
+import { AuthContext } from './AuthContext'
+import { firestoreService } from '../services/firestore'
 
 const NetworkConfigContext = createContext()
 
@@ -12,7 +15,7 @@ const DEFAULT_NETWORK_DATA = {
 }
 
 // Clés pour localStorage
-const NETWORK_DATA_STORAGE_KEY = 'moalim_network_data_v3'
+const NETWORK_DATA_STORAGE_KEY = getStorageKey('network_data_v3')
 
 export function useNetworkConfig() {
   const context = useContext(NetworkConfigContext)
@@ -49,16 +52,39 @@ const saveNetworkDataToStorage = (data) => {
 }
 
 export function NetworkConfigProvider({ children }) {
+  const { currentUser: user, userProfile, activeStore, loading: authLoading } = useContext(AuthContext)
   const [networkData, setNetworkData] = useState(() => loadNetworkDataFromStorage())
 
-  // Sauvegarder automatiquement
+  useEffect(() => {
+    if (authLoading) return undefined
+
+    if (!user || !userProfile?.storeId || activeStore?.id !== userProfile.storeId) {
+      setNetworkData(loadNetworkDataFromStorage())
+      return undefined
+    }
+
+    firestoreService.ensureNetworkBalances(loadNetworkDataFromStorage())
+      .catch((error) => {
+        console.error('Erreur lors de l initialisation des soldes reseau:', error)
+      })
+
+    const unsubscribe = firestoreService.subscribeToNetworkBalances((balances) => {
+      setNetworkData(balances)
+      saveNetworkDataToStorage(balances)
+    })
+
+    return unsubscribe
+  }, [user, userProfile?.storeId, activeStore?.id, authLoading])
+
+  // Sauvegarde locale de secours pour l'affichage hors ligne.
   useEffect(() => {
     saveNetworkDataToStorage(networkData)
   }, [networkData])
 
   // Mettre à jour un réseau (stock OU liquidité)
   const updateNetwork = useCallback((network, type, amount) => {
-    setNetworkData(prev => {
+    const nextAmount = Math.max(0, Number(amount) || 0)
+    const applyLocalUpdate = () => setNetworkData(prev => {
       const newData = { ...prev }
 
       if (!newData[network]) {
@@ -67,12 +93,27 @@ export function NetworkConfigProvider({ children }) {
 
       newData[network] = {
         ...newData[network],
-        [type]: Math.max(0, amount) // Pas de négatif
+        [type]: nextAmount
       }
 
       return newData
     })
-  }, [])
+
+    if (user) {
+      return firestoreService.setNetworkBalance(network, type, nextAmount)
+        .then((balances) => {
+          setNetworkData(balances)
+          return balances
+        })
+        .catch((error) => {
+          console.error('Erreur lors de la sauvegarde du solde reseau:', error)
+          throw error
+        })
+    }
+
+    applyLocalUpdate()
+    return Promise.resolve()
+  }, [user])
 
   // Réinitialiser
   const resetToDefaults = useCallback(() => {

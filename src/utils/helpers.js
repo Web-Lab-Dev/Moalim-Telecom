@@ -1,28 +1,5 @@
 import { NETWORK_CODES, TRANSACTION_STYLES, FILTER_CONFIG } from './constants.js'
-
-/**
- * Génère un ID unique sécurisé pour les transactions
- * Utilise crypto.randomUUID() si disponible, sinon fallback
- */
-let lastTimestamp = 0
-let counter = 0
-
-export const generateTransactionId = () => {
-  if (typeof crypto !== 'undefined' && crypto.randomUUID) {
-    return crypto.randomUUID()
-  }
-
-  // Fallback amélioré pour éviter les collisions
-  const timestamp = Date.now()
-  if (timestamp === lastTimestamp) {
-    counter++
-  } else {
-    counter = 0
-    lastTimestamp = timestamp
-  }
-
-  return `${timestamp}_${counter}_${Math.random().toString(36).substr(2, 12)}`
-}
+import { parseFcfaAmount } from './fcfaAmount.js'
 
 /**
  * Extrait le nom complet du client
@@ -53,12 +30,41 @@ export const formatDateToFrench = (date = new Date()) => {
   )
 }
 
+const toDateValue = (value) => {
+  if (!value) return null
+  if (typeof value?.toDate === 'function') return value.toDate()
+  if (value instanceof Date) return value
+  return parsefrenchDate(value)
+}
+
+const hasTimePart = (value) => typeof value === 'string' && /\d{1,2}:\d{2}/.test(value)
+
+export const formatTransactionDateTime = (transaction = {}) => {
+  const preferredValue = hasTimePart(transaction.date)
+    ? transaction.date
+    : transaction.createdAt || transaction.validatedAt || transaction.updatedAt || transaction.date || transaction.dateTime
+
+  const date = toDateValue(preferredValue)
+
+  if (!date || isNaN(date.getTime())) {
+    return '-'
+  }
+
+  return date.toLocaleString('fr-FR', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit'
+  })
+}
+
 /**
  * Parse une date au format français "DD/MM/YYYY HH:mm"
- * Retourne un objet Date valide ou la date actuelle en cas d'erreur
+ * Retourne un objet Date valide ou null en cas d'erreur
  */
 export const parsefrenchDate = (dateString) => {
-  if (!dateString) return new Date()
+  if (!dateString) return null
   
   try {
     // Format français: "15/09/2025 14:30"
@@ -102,7 +108,7 @@ export const parsefrenchDate = (dateString) => {
     return date
   } catch (error) {
     console.warn('Error parsing date:', dateString, error.message)
-    return new Date()
+    return null
   }
 }
 
@@ -121,9 +127,10 @@ export const normalizeDate = (dateString) => {
 
     // Utiliser parsefrenchDate qui gère tous les formats
     const date = parsefrenchDate(dateString)
+    if (!date) return null
     // Normaliser en supprimant l'heure
     return new Date(date.getFullYear(), date.getMonth(), date.getDate())
-  } catch (error) {
+  } catch {
     // Ignorer les erreurs de normalisation de date
     return null
   }
@@ -135,6 +142,7 @@ export const normalizeDate = (dateString) => {
 export const isTransactionFromToday = (transaction) => {
   const today = new Date()
   const transactionDate = parsefrenchDate(transaction.date)
+  if (!transactionDate) return false
   
   return (
     transactionDate.getDate() === today.getDate() &&
@@ -156,6 +164,7 @@ export const getTransactionStyles = (type) => {
 export const formatTime = (dateString) => {
   try {
     const date = parsefrenchDate(dateString)
+    if (!date) return '--:--'
     return date.toLocaleTimeString('fr-FR', {
       hour: '2-digit',
       minute: '2-digit'
@@ -169,7 +178,7 @@ export const formatTime = (dateString) => {
  * Valide un formulaire de transaction
  */
 export const validateTransactionForm = (selectedClient, amount, transactionType) => {
-  return selectedClient && amount && parseFloat(amount) > 0 && transactionType
+  return selectedClient && parseFcfaAmount(amount) !== null && transactionType
 }
 
 /**
@@ -206,23 +215,47 @@ export const getAvailableActions = (transactionType) => {
 }
 
 /**
+ * Un draft est « en cours de règlement » dès qu'une Cloud Function y a écrit un
+ * champ de comptabilité (première tranche encaissée / remboursée).
+ *
+ * Miroir applicatif du helper Firestore `draftIsSettling` (firestore.rules) : les
+ * règles refusent désormais toute mutation de `type`/`montant`/`clientId` sur un tel
+ * draft. On aligne l'UI pour ne pas proposer une action « Modifier » que le serveur
+ * rejetterait — évite une erreur pour le caissier.
+ */
+export const isDraftSettling = (transaction) =>
+  !!transaction && (
+    transaction.settlementStatus != null ||
+    transaction.paidAmount != null ||
+    transaction.remainingAmount != null ||
+    transaction.settlementSummary != null
+  )
+
+/**
  * Valide si une action est possible selon le type de transaction et le contexte
  */
 export const validateTransactionAction = (transactionType, action, context = {}) => {
   const { hasStock = true } = context
+  const normalizedType = String(transactionType || '')
+    .trim()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+  const isDeposit = normalizedType === 'depot'
+  const isWithdrawal = normalizedType === 'retrait'
+  const isCredit = normalizedType === 'credit'
 
   // Règles de validation par action
   switch (action) {
     case 'valider':
       // Les crédits ne peuvent jamais être validés directement
-      if (transactionType === 'Crédit') {
+      if (isCredit) {
         return {
           allowed: false,
           reason: 'Les crédits doivent être remboursés via une méthode de paiement'
         }
       }
-      // Pour dépôts et retraits, vérifier le stock si nécessaire
-      if ((transactionType === 'Dépôt') && !hasStock) {
+      if (isDeposit && !hasStock) {
         return {
           allowed: false,
           reason: 'Stock insuffisant pour valider cette transaction'
@@ -232,7 +265,7 @@ export const validateTransactionAction = (transactionType, action, context = {})
 
     case 'nonTerminee':
       // Les crédits et dépôts nécessitent du stock
-      if ((transactionType === 'Crédit' || transactionType === 'Dépôt') && !hasStock) {
+      if ((isCredit || isDeposit) && !hasStock) {
         return {
           allowed: false,
           reason: 'Stock insuffisant pour cette transaction'
@@ -244,8 +277,11 @@ export const validateTransactionAction = (transactionType, action, context = {})
     case 'payerPar':
     case 'rembourser':
     case 'encaisser': {
-      // Ces actions sont toujours possibles si le type de transaction correspond
-      const availableActions = getAvailableActions(transactionType)
+      const availableActions = {
+        payerPar: isWithdrawal,
+        rembourser: isCredit,
+        encaisser: isDeposit
+      }
       return {
         allowed: availableActions[action] || false,
         reason: availableActions[action] ? '' : `Action non disponible pour ${transactionType}`
@@ -291,6 +327,7 @@ export const matchesDateFilter = (transaction, filter, todayOnly = false) => {
   if (filter.from || filter.to) {
     // Normaliser la date de transaction (supprimer l'heure)
     const transactionDateFull = parsefrenchDate(transaction.date)
+    if (!transactionDateFull) return false
     const transactionDate = new Date(transactionDateFull.getFullYear(), transactionDateFull.getMonth(), transactionDateFull.getDate())
 
     const fromDate = normalizeDate(filter.from)

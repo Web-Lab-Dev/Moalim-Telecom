@@ -1,10 +1,6 @@
 import { PieChart, Pie, Cell, ResponsiveContainer, Legend, Tooltip } from 'recharts'
 import { useContext, useMemo } from 'react'
 import { ClientsContext } from '../../../context/ClientsContext.jsx'
-import DashboardCard from '../../ui/DashboardCard'
-import ChartLegend from '../shared/ChartLegend'
-import ChartTooltip from '../shared/ChartTooltip'
-import { NETWORK_COLORS, calculatePercentage } from '../../../constants/dashboardTheme'
 
 function NetworkChart() {
   const { clients } = useContext(ClientsContext)
@@ -14,26 +10,14 @@ function NetworkChart() {
     // Logique selon le cahier des charges - répartition des réseaux
     const networkCounts = {
       Orange: 0,
-      Moov: 0,
-      Telecel: 0,
-      Coris: 0,
-      Sank: 0,
     }
 
     clients.forEach(client => {
       if (client.orange) networkCounts.Orange++
-      if (client.moov) networkCounts.Moov++
-      if (client.telecel) networkCounts.Telecel++
-      if (client.coris) networkCounts.Coris++
-      if (client.sank) networkCounts.Sank++
     })
 
     return [
-      { name: 'Orange', value: networkCounts.Orange, color: '#FB923C' },
-      { name: 'Moov', value: networkCounts.Moov, color: '#3B82F6' },
-      { name: 'Telecel', value: networkCounts.Telecel, color: '#8B5CF6' },
-      { name: 'Coris', value: networkCounts.Coris, color: '#EAB308' },
-      { name: 'Sank', value: networkCounts.Sank, color: '#EF4444' }
+      { name: 'Orange', value: networkCounts.Orange, color: '#FB923C' }
     ].filter(item => item.value > 0) // Filtrer les réseaux sans clients
   }, [clients])
 

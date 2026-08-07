@@ -12,7 +12,6 @@ function ForgotPasswordModal({ isOpen, onClose }) {
   const { resetPassword } = useAuth()
 
   const {
-    values,
     errors,
     isSubmitting,
     getFieldProps,

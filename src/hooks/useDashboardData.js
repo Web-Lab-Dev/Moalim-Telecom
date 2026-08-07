@@ -1,7 +1,7 @@
 import { useMemo } from 'react'
 import { parsefrenchDate } from '../utils/helpers.js'
 import { useTodayTransactions } from './useTodayTransactions.js'
-import { formatCurrency, getTopTransaction, isToday, isThisMonth } from '../utils/chartHelpers.js'
+import { formatCurrency, getTopTransaction } from '../utils/chartHelpers.js'
 
 /**
  * Hook central pour toutes les données du dashboard

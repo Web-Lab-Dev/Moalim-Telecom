@@ -4,23 +4,30 @@ import ClientInfoDisplay from './ClientInfoDisplay'
 import { useToast } from '../../hooks/useToast'
 import { useTransactions } from '../../context/transactions.jsx'
 import { useSimpleNetworkData } from '../../hooks/useSimpleNetworkData'
-import { useNetworkConfig } from '../../context/NetworkConfigContext'
 import Toast from '../Toast'
 import { NETWORK_OPTIONS, TRANSACTION_TYPES, NETWORK_CODES, MESSAGES } from '../../utils/constants.js'
 import { validateTransactionForm, validateTransactionAction } from '../../utils/helpers.js'
-import { useNetworkCards } from '../../hooks/useNetworkCards'
 import logger from '../../utils/logger.js'
+import { parseFcfaAmount } from '../../utils/fcfaAmount.js'
+
+const normalizeLabel = (value) => String(value || '')
+  .trim()
+  .normalize('NFD')
+  .replace(/[\u0300-\u036f]/g, '')
+  .toLowerCase()
 
 function TransactionForm({ clients }) {
   const { toasts, showToast, removeToast } = useToast()
   const { addTransaction, editingTransaction, clearEditTransaction, updateTransaction } = useTransactions()
-  const { validateAmount, getStock, getFormattedStock } = useSimpleNetworkData()
-  const { addToStock, removeFromStock, addToLiquidity, removeFromLiquidity } = useNetworkCards()
+  const { validateAmount, getStock, getLiquidite, getFormattedStock } = useSimpleNetworkData()
   const [selectedClient, setSelectedClient] = useState(null)
+  const [manualAgentCode, setManualAgentCode] = useState('')
+  const [clientSearchResetToken, setClientSearchResetToken] = useState(0)
   const [amount, setAmount] = useState('')
-  const [network, setNetwork] = useState('Moov')
+  const [network, setNetwork] = useState('Orange')
   const [transactionType, setTransactionType] = useState('')
   const [isSubmitting, setIsSubmitting] = useState(false)
+  const [pendingConfirmation, setPendingConfirmation] = useState(null)
 
 
   // Remplir le formulaire si une transaction est en cours d'édition
@@ -57,7 +64,7 @@ function TransactionForm({ clients }) {
             'warning'
           )
           // Garder le réseau par défaut pour permettre la saisie mais désactiver la validation
-          setNetwork('Moov') // réseau par défaut
+          setNetwork('Orange') // réseau par défaut
         }
       }
     }
@@ -65,6 +72,7 @@ function TransactionForm({ clients }) {
 
   // Fonction pour vérifier si le client a des réseaux disponibles
   const getClientAvailableNetworks = (client) => {
+    if (client?.isManual) return NETWORK_OPTIONS
     if (!client) return []
 
     return NETWORK_OPTIONS.filter(option => {
@@ -75,6 +83,7 @@ function TransactionForm({ clients }) {
 
   // Fonction pour vérifier si la combinaison client/réseau est valide
   const isClientNetworkValid = (client, selectedNetwork) => {
+    if (client?.isManual) return Boolean(client.orange?.trim())
     if (!client || !selectedNetwork) return false
 
     const networkKey = selectedNetwork.toLowerCase()
@@ -83,7 +92,16 @@ function TransactionForm({ clients }) {
 
   // Validation complète du formulaire et des boutons d'action
   const formValidation = useMemo(() => {
-    if (!selectedClient || !amount || !transactionType || !network) {
+    const manualCode = manualAgentCode.trim()
+    const transactionClient = selectedClient || (manualCode ? {
+      id: `manual-${network}-${manualCode}`,
+      nom: 'Client',
+      prenom: 'Non enregistré',
+      orange: manualCode,
+      isManual: true
+    } : null)
+
+    if (!transactionClient || !amount || !transactionType || !network) {
       return {
         isFormValid: false,
         stockValidation: { isValid: true, message: '' },
@@ -98,8 +116,8 @@ function TransactionForm({ clients }) {
     }
 
     // Validation de la combinaison client/réseau
-    const isNetworkValid = isClientNetworkValid(selectedClient, network)
-    const availableNetworks = getClientAvailableNetworks(selectedClient)
+    const isNetworkValid = isClientNetworkValid(transactionClient, network)
+    const availableNetworks = getClientAvailableNetworks(transactionClient)
 
     const networkValidation = {
       isValid: isNetworkValid,
@@ -110,11 +128,21 @@ function TransactionForm({ clients }) {
     }
 
     const stockValidation = validateAmount(network, amount, transactionType)
-    const basicFormValid = validateTransactionForm(selectedClient, amount, transactionType)
+    const basicFormValid = validateTransactionForm(transactionClient, amount, transactionType)
+    const amountValue = parseFcfaAmount(amount) || 0
+    const liquidityAvailable = getLiquidite()
+    const normalizedType = normalizeLabel(transactionType)
+    const isWithdrawal = normalizedType === 'retrait'
+    const directValidation = {
+      isValid: !isWithdrawal || amountValue <= liquidityAvailable,
+      reason: isWithdrawal && amountValue > liquidityAvailable
+        ? `Liquidité insuffisante. Disponible: ${liquidityAvailable.toLocaleString('fr-FR')} FCFA`
+        : ''
+    }
 
     // Utiliser la nouvelle logique de validation
     const hasStock = stockValidation.isValid && isNetworkValid
-    const context = { hasStock, amount: parseFloat(amount) || 0 }
+    const context = { hasStock, amount: amountValue }
 
     const nonTermineeValidation = validateTransactionAction(transactionType, 'nonTerminee', context)
     const validateValidation = validateTransactionAction(transactionType, 'valider', context)
@@ -133,143 +161,167 @@ function TransactionForm({ clients }) {
       networkValidation,
       actionStates: {
         canMarkAsNonTermine: nonTermineeValidation.allowed && networkValidation.isValid,
-        canValidate: validateValidation.allowed && networkValidation.isValid,
+        canValidate: validateValidation.allowed && networkValidation.isValid && directValidation.isValid,
         nonTermineeReason: adaptReason(nonTermineeValidation.reason || ''),
-        validateReason: adaptReason(validateValidation.reason || '')
+        validateReason: adaptReason(directValidation.reason || validateValidation.reason || '')
       }
     }
-  }, [selectedClient, amount, transactionType, network, validateAmount])
+  }, [selectedClient, manualAgentCode, amount, transactionType, network, validateAmount, getLiquidite])
 
   const handleSubmit = useCallback(async (statut) => {
-    if (!formValidation.isFormValid || isSubmitting) {
-      if (!formValidation.isFormValid) showToast(MESSAGES.ERRORS.FORM_INCOMPLETE, 'error')
+    const isDirectValidation = normalizeLabel(statut) === 'validee'
+    if (!formValidation.isFormValid || isSubmitting || (isDirectValidation && !formValidation.actionStates.canValidate)) {
+      if (!formValidation.isFormValid) {
+        const reason = formValidation.stockValidation.message ||
+          formValidation.networkValidation.message ||
+          (isDirectValidation ? formValidation.actionStates.validateReason : formValidation.actionStates.nonTermineeReason) ||
+          MESSAGES.ERRORS.FORM_INCOMPLETE
+        showToast(reason, 'error')
+      }
+      else if (isDirectValidation && !formValidation.actionStates.canValidate) showToast(formValidation.actionStates.validateReason, 'error')
       return
     }
 
     setIsSubmitting(true)
 
     // Récupérer le code spécifique du client pour le réseau sélectionné
-    const networkKey = network.toLowerCase()
-    const clientCode = selectedClient[networkKey]?.trim() || NETWORK_CODES[network] || '000000'
+    const manualCode = manualAgentCode.trim()
+    const transactionClient = selectedClient || (manualCode ? {
+      id: `manual-${network}-${manualCode}`,
+      nom: 'Client',
+      prenom: 'Non enregistré',
+      orange: manualCode,
+      isManual: true
+    } : null)
 
-    // Vérifier que le client a bien un code pour ce réseau
-    if (!selectedClient[networkKey]?.trim()) {
-      showToast(`${selectedClient.nom} ${selectedClient.prenom} n'a pas de code ${network}`, 'error')
+    if (!transactionClient) {
+      showToast('Veuillez sélectionner un client ou saisir un numéro/code agent', 'error')
+      setIsSubmitting(false)
       return
     }
 
+    const networkKey = network.toLowerCase()
+    const clientCode = transactionClient[networkKey]?.trim() || NETWORK_CODES[network] || '000000'
+
+    // Vérifier que le client a bien un code pour ce réseau
+    if (!transactionClient[networkKey]?.trim()) {
+      showToast(`${transactionClient.nom} ${transactionClient.prenom} n'a pas de code ${network}`, 'error')
+      setIsSubmitting(false)
+      return
+    }
+
+    const amountValue = parseFcfaAmount(amount)
+    if (amountValue === null) {
+      showToast('Le montant doit être un entier strictement positif en FCFA', 'error')
+      setIsSubmitting(false)
+      return
+    }
+    const clientName = `${transactionClient.prenom || ''} ${transactionClient.nom || ''}`.trim()
+    const confirmationMessage = [
+      'Confirmer cette transaction ?',
+      '',
+      `Client: ${clientName}`,
+      `Nature: ${transactionType}`,
+      `Montant: ${amountValue.toLocaleString('fr-FR')} FCFA`,
+      `Réseau: ${network}`,
+      `Statut: ${statut}`
+    ].join('\n')
+
+    void confirmationMessage
+
     const transactionData = {
-      client: selectedClient,
-      clientId: selectedClient.id,
+      client: transactionClient,
+      clientId: transactionClient.id,
       type: transactionType,
       reseau: network,
       code: clientCode,
-      montant: parseFloat(amount),
+      montant: amountValue,
       statut: statut
     }
 
+    setPendingConfirmation({
+      transactionData,
+      isDirectValidation,
+      details: {
+        clientName,
+        type: transactionType,
+        amount: amountValue.toLocaleString('fr-FR'),
+        network,
+        statut
+      }
+    })
+    setIsSubmitting(false)
+  }, [
+    formValidation.isFormValid,
+    formValidation.stockValidation.message,
+    formValidation.networkValidation.message,
+    formValidation.actionStates.canValidate,
+    formValidation.actionStates.validateReason,
+    formValidation.actionStates.nonTermineeReason,
+    isSubmitting,
+    selectedClient,
+    manualAgentCode,
+    network,
+    amount,
+    transactionType,
+    showToast
+  ])
+
+  const confirmPendingSubmit = useCallback(async () => {
+    if (!pendingConfirmation) return
+
+    setIsSubmitting(true)
+
     try {
       if (editingTransaction) {
-        // Mode édition - traitement normal car pas de latence critique
-        await updateTransaction(editingTransaction.id, transactionData)
+        await updateTransaction(editingTransaction.id, pendingConfirmation.transactionData)
         clearEditTransaction()
         showToast(MESSAGES.SUCCESS.TRANSACTION_MODIFIED, 'success')
       } else {
-        // === OPTIMISTIC UPDATE : APPLIQUER IMMÉDIATEMENT ===
-        // Impact immédiat des boutons "Valider" et "Non terminée"
-        const amountValue = parseFloat(amount)
-
-        if (statut === 'Non Terminées') {
-          // DÉPÔT Non terminée : - Stock réseau choisi
-          if (transactionType === 'Dépôt') {
-            removeFromStock(network, amountValue)
-          }
-          // CRÉDIT Non terminée : - Stock réseau choisi
-          else if (transactionType === 'Crédit') {
-            removeFromStock(network, amountValue)
-          }
-          // RETRAIT Non terminée : + Stock réseau choisi
-          else if (transactionType === 'Retrait') {
-            addToStock(network, amountValue)
-          }
-        }
-        else if (statut === 'Validée') {
-          // DÉPÔT Valider : - Stock réseau choisi + Liquidité
-          if (transactionType === 'Dépôt') {
-            removeFromStock(network, amountValue)
-            addToLiquidity(amountValue)
-          }
-          // RETRAIT Valider : + Stock réseau choisi - Liquidité
-          else if (transactionType === 'Retrait') {
-            addToStock(network, amountValue)
-            removeFromLiquidity(amountValue)
-          }
-          // CRÉDIT ne peut pas être validé directement (déjà géré dans la validation)
-        }
-
-        // Afficher le toast immédiatement
+        await addTransaction(pendingConfirmation.transactionData)
         showToast(
-          statut === 'Validée' ? MESSAGES.SUCCESS.TRANSACTION_VALIDATED : MESSAGES.SUCCESS.TRANSACTION_SAVED,
+          pendingConfirmation.isDirectValidation ? MESSAGES.SUCCESS.TRANSACTION_VALIDATED : MESSAGES.SUCCESS.TRANSACTION_SAVED,
           'success'
         )
-
-        // === SYNCHRONISATION FIRESTORE EN ARRIÈRE-PLAN ===
-        // Envoyer à Firestore de manière non-bloquante
-        addTransaction(transactionData).catch(error => {
-          // En cas d'erreur Firestore, rollback des cartes réseau
-          logger.user.error('Transaction save failed, rolling back', error)
-
-          // Rollback : annuler les changements des cartes
-          if (statut === 'Non Terminées') {
-            if (transactionType === 'Dépôt') {
-              addToStock(network, amountValue) // Inverser : + au lieu de -
-            }
-            else if (transactionType === 'Crédit') {
-              addToStock(network, amountValue) // Inverser : + au lieu de -
-            }
-            else if (transactionType === 'Retrait') {
-              removeFromStock(network, amountValue) // Inverser : - au lieu de +
-            }
-          }
-          else if (statut === 'Validée') {
-            if (transactionType === 'Dépôt') {
-              addToStock(network, amountValue) // Inverser : + au lieu de -
-              removeFromLiquidity(amountValue) // Inverser : - au lieu de +
-            }
-            else if (transactionType === 'Retrait') {
-              removeFromStock(network, amountValue) // Inverser : - au lieu de +
-              addToLiquidity(amountValue) // Inverser : + au lieu de -
-            }
-          }
-
-          // Afficher erreur
-          showToast('Erreur lors de la sauvegarde de la transaction', 'error')
-        })
       }
+
+      setSelectedClient(null)
+      setManualAgentCode('')
+      setClientSearchResetToken(prev => prev + 1)
+      setAmount('')
+      setNetwork('Orange')
+      setTransactionType('')
+      setPendingConfirmation(null)
     } catch (error) {
-      showToast('Erreur lors de la sauvegarde de la transaction', 'error')
+      showToast(error?.message || 'Erreur lors de la sauvegarde de la transaction', 'error')
       logger.user.error('Transaction save', error)
-      return
     } finally {
       setIsSubmitting(false)
     }
+  }, [pendingConfirmation, editingTransaction, updateTransaction, clearEditTransaction, showToast, addTransaction])
 
-    // Reset form
-    setSelectedClient(null)
-    setAmount('')
-    setNetwork('Moov')
-    setTransactionType('')
-  }, [formValidation.isFormValid, isSubmitting, selectedClient, network, amount, transactionType, editingTransaction, updateTransaction, clearEditTransaction, addTransaction, addToStock, removeFromStock, addToLiquidity, removeFromLiquidity, showToast])
+  const cancelPendingSubmit = useCallback(() => {
+    setPendingConfirmation(null)
+  }, [])
 
   const handleCancel = useCallback(() => {
     clearEditTransaction()
     // Reset form
     setSelectedClient(null)
+    setManualAgentCode('')
+    setClientSearchResetToken(prev => prev + 1)
     setAmount('')
-    setNetwork('Moov')
+    setNetwork('Orange')
     setTransactionType('')
     showToast(MESSAGES.SUCCESS.MODIFICATION_CANCELLED, 'info')
   }, [clearEditTransaction, showToast])
+
+  const nonTermineeDisabledReason = !formValidation.isFormValid || !formValidation.actionStates.canMarkAsNonTermine
+    ? formValidation.actionStates.nonTermineeReason
+    : ''
+  const validateDisabledReason = !formValidation.isFormValid || !formValidation.actionStates.canValidate
+    ? formValidation.actionStates.validateReason
+    : ''
 
   return (
     <div className="bg-white rounded-lg shadow-md p-6">
@@ -287,11 +339,18 @@ function TransactionForm({ clients }) {
             clients={clients} 
             onClientSelect={setSelectedClient}
             selectedClient={selectedClient}
+            onManualCodeChange={setManualAgentCode}
+            resetToken={clientSearchResetToken}
           />
         </div>
 
         {/* Affichage des informations du client sélectionné */}
-        <ClientInfoDisplay client={selectedClient} />
+        <ClientInfoDisplay client={selectedClient || (manualAgentCode.trim() ? {
+          nom: 'Client',
+          prenom: 'Non enregistré',
+          orange: manualAgentCode.trim(),
+          isManual: true
+        } : null)} />
 
         {/* Montant */}
         <div>
@@ -311,7 +370,7 @@ function TransactionForm({ clients }) {
           />
 
           {/* Indicateur de stock disponible avec alertes */}
-          {network && (transactionType === 'Dépôt' || transactionType === 'Crédit') && (
+          {network && ['depot', 'credit'].includes(normalizeLabel(transactionType)) && (
             <div className="mt-2 space-y-1">
               <div className="text-sm text-gray-600">
                 Stock disponible pour {network}: <span className="font-semibold">{getFormattedStock(network)} FCFA</span>
@@ -387,7 +446,7 @@ function TransactionForm({ clients }) {
           </select>
 
           {/* Message d'erreur de validation réseau */}
-          {!formValidation.networkValidation.isValid && selectedClient && (
+          {!formValidation.networkValidation.isValid && (selectedClient || manualAgentCode.trim()) && (
             <div className="mt-2 space-y-2">
               <div className="text-sm text-red-600">
                 {formValidation.networkValidation.message}
@@ -401,7 +460,7 @@ function TransactionForm({ clients }) {
               )}
 
               {/* Message d'aide si aucun réseau disponible */}
-              {getClientAvailableNetworks(selectedClient).length === 0 && (
+              {selectedClient && getClientAvailableNetworks(selectedClient).length === 0 && (
                 <div className="text-sm text-orange-600 bg-orange-50 p-2 rounded border border-orange-200">
                   ⚠️ Ce client n'a aucun code réseau configuré.
                   <br />
@@ -418,9 +477,9 @@ function TransactionForm({ clients }) {
             Nature :
           </label>
           <div className={`border-4 border-gray-300 rounded p-4 transition-colors ${
-            transactionType === 'Dépôt' ? 'bg-green-50' :
-            transactionType === 'Retrait' ? 'bg-blue-50' :
-            transactionType === 'Crédit' ? 'bg-red-50' :
+            normalizeLabel(transactionType) === 'depot' ? 'bg-green-50' :
+            normalizeLabel(transactionType) === 'retrait' ? 'bg-blue-50' :
+            normalizeLabel(transactionType) === 'credit' ? 'bg-red-50' :
             'bg-white'
           }`}>
           <div className="flex flex-wrap gap-8 md:flex-row flex-col">
@@ -447,7 +506,13 @@ function TransactionForm({ clients }) {
         </div>
 
         {/* Boutons d'action */}
-        <div className="flex gap-4 pt-4">
+        {(nonTermineeDisabledReason || validateDisabledReason) && (
+          <div className="rounded border border-orange-200 bg-orange-50 px-3 py-2 text-sm text-orange-800">
+            {validateDisabledReason || nonTermineeDisabledReason}
+          </div>
+        )}
+
+        <div className="flex flex-wrap gap-4 pt-4">
           {editingTransaction ? (
             <>
               <button
@@ -482,9 +547,9 @@ function TransactionForm({ clients }) {
                   isSubmitting
                     ? 'Traitement en cours...'
                     : !formValidation.isFormValid
-                    ? formValidation.actionStates.nonTermineeReason
+                    ? nonTermineeDisabledReason
                     : !formValidation.actionStates.canMarkAsNonTermine
-                    ? formValidation.actionStates.nonTermineeReason
+                    ? nonTermineeDisabledReason
                     : 'Marquer la transaction comme non terminée'
                 }
               >
@@ -503,9 +568,9 @@ function TransactionForm({ clients }) {
                   isSubmitting
                     ? 'Validation en cours...'
                     : !formValidation.isFormValid
-                    ? formValidation.actionStates.validateReason
+                    ? validateDisabledReason
                     : !formValidation.actionStates.canValidate
-                    ? formValidation.actionStates.validateReason
+                    ? validateDisabledReason
                     : 'Valider la transaction immédiatement'
                 }
               >
@@ -515,6 +580,39 @@ function TransactionForm({ clients }) {
           )}
         </div>
       </div>
+
+      {pendingConfirmation && (
+        <div className="fixed inset-0 z-[9998] flex items-center justify-center bg-black/40 p-4">
+          <div className="w-full max-w-md rounded-lg bg-white p-6 shadow-2xl">
+            <h3 className="text-xl font-bold text-gray-900">Confirmer la transaction</h3>
+            <div className="mt-4 space-y-2 text-sm text-gray-700">
+              <p><span className="font-semibold">Client:</span> {pendingConfirmation.details.clientName}</p>
+              <p><span className="font-semibold">Nature:</span> {pendingConfirmation.details.type}</p>
+              <p><span className="font-semibold">Montant:</span> {pendingConfirmation.details.amount} FCFA</p>
+              <p><span className="font-semibold">Réseau:</span> {pendingConfirmation.details.network}</p>
+              <p><span className="font-semibold">Statut:</span> {pendingConfirmation.details.statut}</p>
+            </div>
+            <div className="mt-6 flex flex-wrap justify-end gap-3">
+              <button
+                type="button"
+                onClick={cancelPendingSubmit}
+                disabled={isSubmitting}
+                className="rounded border border-gray-300 px-4 py-2 font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-60"
+              >
+                Annuler
+              </button>
+              <button
+                type="button"
+                onClick={confirmPendingSubmit}
+                disabled={isSubmitting}
+                className="rounded bg-blue-600 px-4 py-2 font-medium text-white hover:bg-blue-700 disabled:bg-gray-400"
+              >
+                {isSubmitting ? 'Sauvegarde...' : 'Confirmer'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Toasts */}
       <div className="fixed top-0 right-0 z-50 space-y-2 p-4">

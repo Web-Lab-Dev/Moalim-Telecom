@@ -3,16 +3,20 @@ export const AUTH_ERRORS = {
   // Erreurs Firebase Auth
   'auth/user-not-found': 'Aucun utilisateur trouvé avec cet email',
   'auth/wrong-password': 'Mot de passe incorrect',
+  'auth/invalid-credential': 'Email ou mot de passe incorrect',
+  'auth/invalid-login-credentials': 'Email ou mot de passe incorrect',
   'auth/email-already-in-use': 'Cet email est déjà utilisé',
   'auth/weak-password': 'Le mot de passe doit contenir au moins 6 caractères',
   'auth/invalid-email': 'Email invalide',
   'auth/too-many-requests': 'Trop de tentatives. Réessayez plus tard',
+  'auth/network-request-failed': 'Connexion impossible. Vérifiez internet et réessayez.',
   'auth/requires-recent-login': 'Cette action nécessite une reconnexion récente',
 
   // Erreurs de validation
   EMPTY_FIELDS: 'Veuillez remplir tous les champs',
   PASSWORD_MISMATCH: 'Les mots de passe ne correspondent pas',
   PASSWORD_MIN_LENGTH: 'Le mot de passe doit contenir au moins 6 caractères',
+  NEW_PASSWORD_MIN_LENGTH: 'Le mot de passe doit contenir au moins 8 caractères',
   PASSWORD_SAME: 'Le nouveau mot de passe doit être différent de l\'ancien',
   INVALID_EMAIL_FORMAT: 'Format d\'email invalide',
 
@@ -45,7 +49,7 @@ export const AUTH_PLACEHOLDERS = {
   CURRENT_PASSWORD: 'Mot de passe actuel',
   NEW_PASSWORD: 'Nouveau mot de passe',
   CONFIRM_PASSWORD: 'Confirmer le mot de passe',
-  FULL_NAME: 'Nom complet'
+  STORE_NAME: 'Nom de la boutique'
 }
 
 export const AUTH_LABELS = {
@@ -73,21 +77,32 @@ export const AUTH_LABELS = {
   LOADING_CHANGING: 'Modification...'
 }
 
-export const AUTH_ROLES = {
-  ADMIN: 'admin',
-  EMPLOYEE: 'employee',
-  USER: 'user'
-}
+export const AUTH_ROLES = Object.freeze({
+  STORE_ADMIN: 'store_admin',
+  SYSTEM_MANAGER: 'system_manager',
+  DEALER: 'dealer',
+})
+
+export const GLOBAL_ROLES = Object.freeze([
+  AUTH_ROLES.SYSTEM_MANAGER,
+  AUTH_ROLES.DEALER,
+])
 
 export const AUTH_ROLE_LABELS = {
-  [AUTH_ROLES.ADMIN]: 'Administrateur',
-  [AUTH_ROLES.EMPLOYEE]: 'Employé',
-  [AUTH_ROLES.USER]: 'Utilisateur'
+  [AUTH_ROLES.STORE_ADMIN]: 'Compte boutique',
+  [AUTH_ROLES.SYSTEM_MANAGER]: 'Gérant global',
+  [AUTH_ROLES.DEALER]: 'Dealer',
 }
 
 // Configurations
 export const AUTH_CONFIG = {
+  // Plancher de connexion : aligné sur le minimum Firebase Auth (6).
+  // NE PAS relever — validerait à la hausse les mots de passe EXISTANTS et
+  // bloquerait la connexion des comptes créés avant ce durcissement.
   MIN_PASSWORD_LENGTH: 6,
+  // Exigence pour tout NOUVEAU mot de passe (inscription, changement).
+  // N'affecte pas la connexion des comptes existants.
+  MIN_NEW_PASSWORD_LENGTH: 8,
   PASSWORD_RESET_TIMEOUT: 3000,
   SUCCESS_MESSAGE_TIMEOUT: 2000,
   MAX_LOGIN_ATTEMPTS: 5
