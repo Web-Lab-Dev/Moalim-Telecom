@@ -58,9 +58,11 @@ export default defineConfig(({ mode }) => {
       registerType: 'autoUpdate',
       injectRegister: 'auto',
 
-      // Activer le PWA en dev pour tester facilement
+      // PWA désactivée en DEV : le Service Worker ouvre/ferme des connexions qui
+      // font planter l'émulateur Firestore (netty « Connection reset ») sous Windows.
+      // Reste pleinement actif en build/production (ce flag ne concerne que le dev).
       devOptions: {
-        enabled: true,
+        enabled: false,
         type: 'module'
       },
 
