@@ -4,7 +4,7 @@ service cloud.firestore {
 
     // <<< PROFIL-GÉNÉRÉ — DÉBUT (généré par scripts/generate-rules.mjs, ne pas éditer à la main) >>>
     // Réseaux du circuit dealer autorisés pour ce client (depuis profil.dealer.networks).
-    function profileDealerNetworks() { return ['Orange']; }
+    function profileDealerNetworks() { return ['Orange', 'Moov', 'Telecel', 'Coris', 'Sank']; }
     // <<< PROFIL-GÉNÉRÉ — FIN >>>
 
     // ─────────────────────────────────────────────────────────────
