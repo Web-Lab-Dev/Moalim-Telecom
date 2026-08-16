@@ -1,3 +1,5 @@
+import { NETWORK_OPTIONS, networkFieldKeys } from '../../utils/constants'
+
 function ClientInfoDisplay({ client }) {
   if (!client) {
     return null
@@ -5,8 +7,18 @@ function ClientInfoDisplay({ client }) {
 
   const formatAccounts = () => {
     const accounts = []
-    if (client.orange) accounts.push(`Code agent: ${client.orange}`)
-    
+    for (const network of NETWORK_OPTIONS) {
+      const { numero, code } = networkFieldKeys(network)
+      const numeroAgent = client[numero]
+      const codeAgent = client[code]
+      if (!numeroAgent && !codeAgent) continue
+
+      const parts = []
+      if (numeroAgent) parts.push(`N° ${numeroAgent}`)
+      if (codeAgent) parts.push(`Code ${codeAgent}`)
+      accounts.push(`${network}: ${parts.join(', ')}`)
+    }
+
     return accounts.join(' | ')
   }
 
@@ -21,7 +33,7 @@ function ClientInfoDisplay({ client }) {
         )}
       </h3>
       <p className="text-gray-700 mb-1">
-        <span className="font-medium">Compte agent :</span> {formatAccounts()}
+        <span className="font-medium">Comptes agent :</span> {formatAccounts() || '—'}
       </p>
       {client.numeroPersonnel && (
         <p className="text-gray-700">

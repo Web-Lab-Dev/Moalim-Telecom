@@ -1,4 +1,19 @@
 import { getStorageKey } from '../config/clientIsolation'
+import { NETWORK_OPTIONS, networkFieldKeys } from '../utils/constants'
+
+// Colonnes réseau générées depuis le profil (source unique = NETWORK_OPTIONS).
+// Export Excel : deux colonnes par réseau (Numéro agent + Code agent).
+const NETWORK_EXCEL_HEADERS = NETWORK_OPTIONS.flatMap((network) => [
+  `${network} - Numéro agent`,
+  `${network} - Code agent`,
+])
+
+// Tableau clients : une colonne compacte par réseau (affiche Numéro / Code).
+const NETWORK_TABLE_HEADERS = NETWORK_OPTIONS.map((network) => ({
+  key: networkFieldKeys(network).numero,
+  label: network,
+  width: 'min-w-44',
+}))
 
 export const MONTHS = {
   'Janvier': '01',
@@ -26,7 +41,7 @@ export const EXCEL_HEADERS = [
   'Prénom',
   'Numéro d\'identité',
   'Numéro personnel',
-  'Numéro agent / Code agent',
+  ...NETWORK_EXCEL_HEADERS,
   'Localité',
   'Agent commercial',
   'Date d\'ajout'
@@ -38,7 +53,7 @@ export const TABLE_HEADERS = [
   { key: 'prenom', label: 'Prénom', width: 'min-w-32' },
   { key: 'numeroIdentite', label: 'Numéro d\'identité', width: 'min-w-40' },
   { key: 'numeroPersonnel', label: 'Numéro personnel', width: 'min-w-36' },
-  { key: 'orange', label: 'Numéro agent / Code agent', width: 'min-w-44' },
+  ...NETWORK_TABLE_HEADERS,
   { key: 'localite', label: 'Localité', width: 'min-w-48' },
   { key: 'agentCommercial', label: 'Agent commercial', width: 'min-w-40' },
   { key: 'dateAjout', label: 'Date d\'ajout', width: 'min-w-32' }

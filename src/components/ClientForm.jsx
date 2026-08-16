@@ -1,18 +1,24 @@
 import { useState, useEffect } from 'react'
 import { useToast } from '../hooks/useToast'
 import { getStorageKey } from '../config/clientIsolation'
+import { NETWORK_OPTIONS, networkFieldKeys } from '../utils/constants'
 import Toast from './Toast'
+
+// Champs « comptes agent » générés depuis le profil : pour chaque réseau,
+// un Numéro agent (clé historique) et un Code agent (<net>Code).
+const NETWORK_FORM_FIELDS = NETWORK_OPTIONS.reduce((acc, network) => {
+  const { numero, code } = networkFieldKeys(network)
+  acc[numero] = ''
+  acc[code] = ''
+  return acc
+}, {})
 
 const EMPTY_CLIENT_FORM = {
   nom: '',
   prenom: '',
   numeroIdentite: '',
   numeroPersonnel: '',
-  orange: '',
-  moov: '',
-  telecel: '',
-  coris: '',
-  sank: '',
+  ...NETWORK_FORM_FIELDS,
   localite: '',
   agentCommercial: ''
 }
@@ -40,16 +46,19 @@ function ClientForm({ onSubmit, initialData = null, title = 'Ajouter un client' 
   // Charger les données initiales si on modifie
   useEffect(() => {
     if (initialData) {
+      const networkValues = NETWORK_OPTIONS.reduce((acc, network) => {
+        const { numero, code } = networkFieldKeys(network)
+        acc[numero] = initialData[numero] || ''
+        acc[code] = initialData[code] || ''
+        return acc
+      }, {})
+
       setFormData({
         nom: initialData.nom || '',
         prenom: initialData.prenom || '',
         numeroIdentite: initialData.numeroIdentite || '',
         numeroPersonnel: initialData.numeroPersonnel || '',
-        orange: initialData.orange || '',
-        moov: initialData.moov || '',
-        telecel: initialData.telecel || '',
-        coris: initialData.coris || '',
-        sank: initialData.sank || '',
+        ...networkValues,
         localite: initialData.localite || '',
         agentCommercial: initialData.agentCommercial || ''
       })
@@ -185,16 +194,45 @@ function ClientForm({ onSubmit, initialData = null, title = 'Ajouter un client' 
         </div>
 
         <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1">
-            Numéro agent / Code agent
+          <label className="block text-sm font-medium text-gray-700 mb-2">
+            Comptes agent par réseau
           </label>
-          <input
-            type="text"
-            name="orange"
-            value={formData.orange}
-            onChange={handleChange}
-            className={inputClasses}
-          />
+          <div className="space-y-4">
+            {NETWORK_OPTIONS.map((network) => {
+              const { numero, code } = networkFieldKeys(network)
+              return (
+                <div key={network} className="border border-gray-200 rounded-md p-3">
+                  <p className="text-sm font-semibold text-gray-700 mb-2">{network}</p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs text-gray-500 mb-1">
+                        Numéro agent
+                      </label>
+                      <input
+                        type="text"
+                        name={numero}
+                        value={formData[numero]}
+                        onChange={handleChange}
+                        className={inputClasses}
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs text-gray-500 mb-1">
+                        Code agent
+                      </label>
+                      <input
+                        type="text"
+                        name={code}
+                        value={formData[code]}
+                        onChange={handleChange}
+                        className={inputClasses}
+                      />
+                    </div>
+                  </div>
+                </div>
+              )
+            })}
+          </div>
         </div>
 
         <div>

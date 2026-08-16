@@ -1,5 +1,6 @@
 import { EXCEL_HEADERS } from '../constants'
 import { CLIENT_ID } from '../config/clientIsolation'
+import { NETWORK_OPTIONS, networkFieldKeys } from './constants'
 
 // ---------------------------------------------------------------------------
 // Détection d'en-têtes — import robuste
@@ -24,7 +25,7 @@ function normalizeHeader(header) {
  * dans les exports mais ne doit jamais définir registeredStoreId/registeredStoreName.
  * Ces champs sont injectés par addClient depuis la boutique active connectée.
  */
-const HEADER_ALIASES = {
+const BASE_HEADER_ALIASES = {
   // Nom
   'nom': 'nom',
   'name': 'nom',
@@ -40,7 +41,8 @@ const HEADER_ALIASES = {
   'numero personnel': 'numeroPersonnel',
   'telephone': 'numeroPersonnel',
   'tel': 'numeroPersonnel',
-  // Numéro agent / Code agent → champ 'orange' dans le modèle client
+  // Legacy : ancien export mono-colonne « Numéro agent / Code agent » → champ
+  // 'orange' (= Numéro agent Orange). Conservé pour réimporter les anciens fichiers.
   'numero agent / code agent': 'orange',
   'numero agent': 'orange',
   'code agent': 'orange',
@@ -63,15 +65,37 @@ const HEADER_ALIASES = {
   'magasin': '_boutique_ignored',
 }
 
+// Alias pour les colonnes réseau des nouveaux exports : « <Réseau> - Numéro agent »
+// et « <Réseau> - Code agent » (formes normalisées : minuscules, sans accents,
+// tiret et espaces conservés). Générés depuis NETWORK_OPTIONS.
+const NETWORK_HEADER_ALIASES = NETWORK_OPTIONS.reduce((acc, network) => {
+  const { numero, code } = networkFieldKeys(network)
+  const net = network.toLowerCase()
+  acc[`${net} - numero agent`] = numero
+  acc[`${net} numero agent`] = numero
+  acc[`${net} - code agent`] = code
+  acc[`${net} code agent`] = code
+  return acc
+}, {})
+
+const HEADER_ALIASES = { ...BASE_HEADER_ALIASES, ...NETWORK_HEADER_ALIASES }
+
 /**
  * Étiquettes lisibles des champs canoniques, utilisées dans les messages d'erreur.
  */
+const NETWORK_FIELD_LABELS = NETWORK_OPTIONS.reduce((acc, network) => {
+  const { numero, code } = networkFieldKeys(network)
+  acc[numero] = `${network} - Numéro agent`
+  acc[code] = `${network} - Code agent`
+  return acc
+}, {})
+
 const FIELD_LABELS = {
   'nom': 'Nom',
   'prenom': 'Prénom',
   'numeroIdentite': "Numéro d'identité",
   'numeroPersonnel': 'Numéro personnel',
-  'orange': 'Numéro agent / Code agent',
+  ...NETWORK_FIELD_LABELS,
   'localite': 'Localité',
   'agentCommercial': 'Agent commercial',
   'dateAjout': "Date d'ajout",
@@ -297,7 +321,11 @@ export const exportClientsToXLSM = async (clients, filename = `clients_${CLIENT_
       client.prenom,
       forceText(client.numeroIdentite),
       forceText(client.numeroPersonnel),
-      forceText(client.orange),
+      // Par réseau : Numéro agent puis Code agent (même ordre que EXCEL_HEADERS).
+      ...NETWORK_OPTIONS.flatMap((network) => {
+        const { numero, code } = networkFieldKeys(network)
+        return [forceText(client[numero]), forceText(client[code])]
+      }),
       client.localite,
       client.agentCommercial,
       client.dateAjout
@@ -316,7 +344,8 @@ export const exportClientsToXLSM = async (clients, filename = `clients_${CLIENT_
       { width: 15 }, // Prénom
       { width: 20 }, // Numéro d'identité
       { width: 18 }, // Numéro personnel
-      { width: 12 }, // Orange
+      // Deux colonnes (Numéro + Code) par réseau.
+      ...NETWORK_OPTIONS.flatMap(() => [{ width: 16 }, { width: 14 }]),
       { width: 30 }, // Localité
       { width: 20 }, // Agent commercial
       { width: 15 }  // Date d'ajout

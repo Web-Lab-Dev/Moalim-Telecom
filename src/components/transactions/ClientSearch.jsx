@@ -1,4 +1,5 @@
 import { useState, useMemo, useEffect, useCallback } from 'react'
+import { NETWORK_AGENT_FIELDS } from '../../utils/constants'
 
 function ClientSearch({ clients, onClientSelect, selectedClient, onManualCodeChange, resetToken = 0 }) {
   const [searchTerm, setSearchTerm] = useState('')
@@ -21,18 +22,19 @@ function ClientSearch({ clients, onClientSelect, selectedClient, onManualCodeCha
     return clients.filter(client => {
       if (!client) return false
 
-      // Coercition en chaîne : certains champs (ex. `orange` = code agent) peuvent
-      // arriver sous forme numérique selon la donnée — `?.toLowerCase()` planterait.
-      // Même protection que src/hooks/useClientsFilter.js.
-      const nom = String(client.nom ?? '').toLowerCase()
-      const prenom = String(client.prenom ?? '').toLowerCase()
-      const orange = String(client.orange ?? '').toLowerCase()
-      const numeroPersonnel = String(client.numeroPersonnel ?? '').toLowerCase()
+      // Coercition en chaîne (certains champs peuvent arriver en numérique →
+      // `?.toLowerCase()` planterait). Recherche sur nom, prénom, numéro personnel
+      // et TOUS les numéros/codes agent par réseau.
+      const searchableValues = [
+        client.nom,
+        client.prenom,
+        client.numeroPersonnel,
+        ...NETWORK_AGENT_FIELDS.map(fieldKey => client[fieldKey]),
+      ]
 
-      return nom.includes(term) ||
-             prenom.includes(term) ||
-             orange.includes(term) ||
-             numeroPersonnel.includes(term)
+      return searchableValues.some(
+        value => String(value ?? '').toLowerCase().includes(term)
+      )
     }).slice(0, 10)
   }, [clients, debouncedSearchTerm])
 
@@ -61,8 +63,8 @@ function ClientSearch({ clients, onClientSelect, selectedClient, onManualCodeCha
 
   const formatClientDisplay = (client) => {
     const accounts = []
-    if (client.orange) accounts.push(`Code agent: ${client.orange}`)
-    
+    if (client.orange) accounts.push(`N° agent: ${client.orange}`)
+
     return `${client.nom} ${client.prenom} | ${accounts.join(' | ')}`
   }
 

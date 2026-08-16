@@ -13,6 +13,23 @@ export const NETWORK_CODES = {
 // (networks.enabled). Ex. TAOFIC → ['Orange'] ; pilote → les 5 réseaux.
 export const NETWORK_OPTIONS = [...activeProfile.networks.enabled]
 
+// Clés de champ client par réseau — SOURCE UNIQUE pour le formulaire, la table,
+// la recherche et l'export/import Excel.
+//   - Numéro agent = clé historique `net.toLowerCase()` (ex. 'orange') → sert
+//     aussi d'identifiant de transaction (comportement inchangé).
+//   - Code agent   = nouveau champ `<net>Code` (ex. 'orangeCode').
+export const networkFieldKeys = (network) => {
+  const base = String(network).toLowerCase()
+  return { numero: base, code: `${base}Code` }
+}
+
+// Tous les champs « comptes agent » (numéro + code) aplatis, dans l'ordre des réseaux.
+// Utilisé pour la recherche client et l'itération générique.
+export const NETWORK_AGENT_FIELDS = NETWORK_OPTIONS.flatMap((network) => {
+  const { numero, code } = networkFieldKeys(network)
+  return [numero, code]
+})
+
 // Types de transaction — dérivés du profil (transactions.types).
 // Ex. TAOFIC → Dépôt/Retrait ; pilote → Dépôt/Retrait/Crédit.
 export const TRANSACTION_TYPES = activeProfile.transactions.types.map(

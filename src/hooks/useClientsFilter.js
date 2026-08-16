@@ -1,5 +1,6 @@
 import { useState, useMemo } from 'react'
 import { MONTHS } from '../constants'
+import { NETWORK_AGENT_FIELDS } from '../utils/constants'
 
 export const useClientsFilter = (clients) => {
   const [searchTerm, setSearchTerm] = useState('')
@@ -8,13 +9,13 @@ export const useClientsFilter = (clients) => {
   const filteredClients = useMemo(() => {
     const search = searchTerm.trim().toLowerCase()
     return clients.filter(client => {
-      // Recherche sur : nom, prénom, numéro/code agent (champ `orange`) et numéro personnel.
-      // Champs potentiellement absents → coalescer en chaîne vide avant toLowerCase().
+      // Recherche sur : nom, prénom, numéro personnel et TOUS les numéros/codes
+      // agent par réseau. Champs potentiellement absents → coalescer en chaîne vide.
       const matchesSearch = !search || [
         client.nom,
         client.prenom,
-        client.orange,
         client.numeroPersonnel,
+        ...NETWORK_AGENT_FIELDS.map(fieldKey => client[fieldKey]),
       ].some(field => String(field ?? '').toLowerCase().includes(search))
 
       let matchesMonth = true

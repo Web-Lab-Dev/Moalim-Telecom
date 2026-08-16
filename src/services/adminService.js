@@ -37,6 +37,7 @@ import {
 import { db } from '../config/firebase'
 import { ADMIN_PAGE_SIZE } from '../constants/dealerConstants'
 import { shapeDealerInventory } from '../utils/dealerInventory'
+import { NETWORK_AGENT_FIELDS } from '../utils/constants'
 
 const PAGE = ADMIN_PAGE_SIZE
 
@@ -348,11 +349,14 @@ export async function listAllClients({ lastDoc = null, search = '', storeId = ''
     if (search.trim()) {
       const q = search.trim().toLowerCase()
       clients = clients.filter(c =>
-        c.nom?.toLowerCase().includes(q) ||
-        c.prenom?.toLowerCase().includes(q) ||
-        c.numeroPersonnel?.toLowerCase().includes(q) ||
-        c.orange?.toLowerCase().includes(q) ||             // code / numéro agent
-        c.registeredStoreName?.toLowerCase().includes(q)
+        [
+          c.nom,
+          c.prenom,
+          c.numeroPersonnel,
+          c.registeredStoreName,
+          // Tous les numéros/codes agent par réseau (coercition en chaîne sûre).
+          ...NETWORK_AGENT_FIELDS.map(fieldKey => c[fieldKey]),
+        ].some(value => String(value ?? '').toLowerCase().includes(q))
       )
     }
 

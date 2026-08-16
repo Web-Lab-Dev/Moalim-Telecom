@@ -1,4 +1,5 @@
 import { memo } from 'react'
+import { NETWORK_OPTIONS, networkFieldKeys } from '../utils/constants'
 
 const TableRow = memo(({ client, index, onEdit }) => {
   return (
@@ -12,7 +13,15 @@ const TableRow = memo(({ client, index, onEdit }) => {
       <td className="border border-green-300 px-4 py-3 text-base">{client.prenom}</td>
       <td className="border border-green-300 px-4 py-3 text-base">{client.numeroIdentite}</td>
       <td className="border border-green-300 px-4 py-3 text-base">{client.numeroPersonnel}</td>
-      <td className="border border-green-300 px-4 py-3 text-base">{client.orange}</td>
+      {NETWORK_OPTIONS.map((network) => {
+        const { numero, code } = networkFieldKeys(network)
+        return (
+          <td key={network} className="border border-green-300 px-4 py-3 text-base whitespace-nowrap">
+            <div>{client[numero] || '-'}</div>
+            <div className="text-xs text-gray-500">{client[code] || '-'}</div>
+          </td>
+        )
+      })}
       <td className="border border-green-300 px-4 py-3 text-base max-w-48 break-words">{client.localite}</td>
       <td className="border border-green-300 px-4 py-3 text-base">{client.agentCommercial}</td>
       <td className="border border-green-300 px-4 py-3 text-base">{client.dateAjout}</td>
