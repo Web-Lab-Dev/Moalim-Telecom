@@ -1,4 +1,5 @@
 import { useState, useCallback, useEffect } from 'react'
+import { toUserMessage } from '../../utils/errorHandler'
 import { listAllClients, listStoreOptions } from '../../services/adminService'
 import PageHeader from '../../components/ui/PageHeader'
 import EmptyState from '../../components/ui/EmptyState'
@@ -47,7 +48,7 @@ function AdminClients() {
       setLastDoc(result.lastDoc)
       setHasMore(result.hasMore)
     } catch (err) {
-      setError(err.message)
+      setError(toUserMessage(err))
     } finally {
       setLoading(false)
       setLoadingMore(false)

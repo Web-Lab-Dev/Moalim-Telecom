@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
+import { toUserMessage } from '../../utils/errorHandler'
 import { useNavigate, useParams } from 'react-router-dom'
 import { useAuth } from '../../context/AuthContext'
 import { getStoreAdminDealerRequestById } from '../../services/storeAdminDealerService'
@@ -351,7 +352,7 @@ function StoreAdminDealerRequestDetails() {
       const data = await getStoreAdminDealerRequestById({ currentUser, userProfile, requestId })
       if (!signal.cancelled) { setRequest(data); setLoading(false) }
     } catch (err) {
-      if (!signal.cancelled) { setError(err.message); setLoading(false) }
+      if (!signal.cancelled) { setError(toUserMessage(err)); setLoading(false) }
     }
   }, [currentUser, userProfile, requestId])
 
@@ -565,7 +566,6 @@ function StoreAdminDealerRequestDetails() {
         <div className="flex items-start justify-between gap-3 mb-6">
           <div>
             <h1 className="text-lg font-bold text-gray-800">Détail de la demande</h1>
-            <p className="text-xs text-gray-400 mt-0.5 break-all">{request.id}</p>
           </div>
           <DealerRequestStatusBadge status={request.status} />
         </div>

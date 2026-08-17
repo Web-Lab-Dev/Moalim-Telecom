@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react'
+import { toUserMessage } from '../../utils/errorHandler'
 import { useAuth } from '../../context/AuthContext'
 import {
   subscribeIncomingTransfers,
@@ -37,7 +38,7 @@ function DealerTransfers() {
       dealerUid,
       statusFilter: 'pending',
       onUpdate: (list) => { setTransfers(list); setLoading(false); setError(null) },
-      onError: (err) => { setError(err.message); setLoading(false) },
+      onError: (err) => { setError(toUserMessage(err)); setLoading(false) },
     })
     return unsub
   }, [dealerUid, refreshKey])
@@ -48,7 +49,7 @@ function DealerTransfers() {
       await confirmStoreDealerTransfer(id)
       showToast('Retour confirmé. Inventaire mis à jour.', 'success')
     } catch (err) {
-      showToast(err?.message || 'Échec de la confirmation', 'error')
+      showToast(toUserMessage(err, 'Échec de la confirmation'), 'error')
     } finally {
       setActingId(null)
     }
@@ -63,7 +64,7 @@ function DealerTransfers() {
       setRejectFor(null)
       setReason('')
     } catch (err) {
-      showToast(err?.message || 'Échec du rejet', 'error')
+      showToast(toUserMessage(err, 'Échec du rejet'), 'error')
     } finally {
       setActingId(null)
     }
@@ -97,7 +98,7 @@ function DealerTransfers() {
             <tbody className="divide-y divide-gray-50">
               {transfers.map(t => (
                 <tr key={t.id} className="hover:bg-gray-50" data-testid={`transfer-row-${t.id}`}>
-                  <td className="px-4 py-3 font-medium text-gray-900 whitespace-nowrap">{t.storeName ?? t.storeId}</td>
+                  <td className="px-4 py-3 font-medium text-gray-900 whitespace-nowrap">{t.storeName ?? 'Boutique inconnue'}</td>
                   <td className="px-4 py-3 text-gray-600 whitespace-nowrap">{STORE_TRANSFER_TYPE_LABELS[t.transferType] ?? t.transferType}</td>
                   <td className="px-4 py-3 font-medium text-gray-800 whitespace-nowrap">{formatCurrency(t.amount)}</td>
                   <td className="px-4 py-3 text-gray-400 text-xs whitespace-nowrap">{formatDate(t.createdAt)}</td>

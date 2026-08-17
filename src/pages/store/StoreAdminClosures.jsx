@@ -1,4 +1,5 @@
 import { useState, useCallback, useEffect, useRef } from 'react'
+import { toUserMessage } from '../../utils/errorHandler'
 import { getFunctions, httpsCallable } from 'firebase/functions'
 import { useAuth } from '../../context/AuthContext.jsx'
 import PageHeader from '../../components/ui/PageHeader'
@@ -123,7 +124,7 @@ function StoreAdminClosures() {
       setHasMore(result.hasMore)
       lastDocRef.current = result.lastDoc
     } catch (err) {
-      setError(err.message)
+      setError(toUserMessage(err))
     } finally {
       setLoading(false)
     }
@@ -209,7 +210,7 @@ function StoreAdminClosures() {
               <div key={c.id} className="rounded-xl border border-gray-200 bg-white p-4">
                 <div className="flex flex-wrap items-start justify-between gap-2 mb-3">
                   <div>
-                    <p className="font-semibold text-gray-900">{c.dealerName ?? c.dealerEmail ?? c.dealerUid}</p>
+                    <p className="font-semibold text-gray-900">{c.dealerName ?? c.dealerEmail ?? 'Dealer'}</p>
                     <p className="text-xs text-gray-500">
                       Date clôture : {c.businessDate} · Soumise le {fmtDate(c.createdAt)}
                     </p>

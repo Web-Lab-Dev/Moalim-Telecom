@@ -384,7 +384,7 @@ export async function listConsolidatedHistory({ lastDoc = null, search = '', sto
 
     const resolvedMap = storeNameMap ?? (() => {
       const m = {}
-      storesSnap.docs.forEach(d => { m[d.id] = d.data().name ?? d.id })
+      storesSnap.docs.forEach(d => { m[d.id] = d.data().name ?? 'Boutique inconnue' })
       return m
     })()
 
@@ -395,7 +395,7 @@ export async function listConsolidatedHistory({ lastDoc = null, search = '', sto
       .map(d => {
         const parts = d.ref.path.split('/')
         const storeId = parts[1] ?? null
-        const storeName = storeId ? (resolvedMap[storeId] ?? storeId) : '—'
+        const storeName = storeId ? (resolvedMap[storeId] ?? 'Boutique inconnue') : '—'
         return { id: d.id, storeId, storeName, ...d.data() }
       })
       .sort((a, b) => {
@@ -466,7 +466,7 @@ export async function listStoreHistory({ storeId, storeName = null, lastDoc = nu
     const rawDocs = hasMore ? snap.docs.slice(0, PAGE) : snap.docs
 
     const records = rawDocs
-      .map(d => ({ id: d.id, storeId, storeName: storeName ?? storeId, ...d.data() }))
+      .map(d => ({ id: d.id, storeId, storeName: storeName ?? 'Boutique inconnue', ...d.data() }))
       .sort((a, b) => {
         const ta = a.createdAt?.toMillis?.() ?? (a.createdAt ? new Date(a.createdAt).getTime() : 0)
         const tb = b.createdAt?.toMillis?.() ?? (b.createdAt ? new Date(b.createdAt).getTime() : 0)

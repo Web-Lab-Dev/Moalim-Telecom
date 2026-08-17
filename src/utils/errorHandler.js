@@ -156,6 +156,37 @@ export const getUserFriendlyMessage = (error) => {
   return messages[errorType] || messages[ERROR_TYPES.UNKNOWN]
 }
 
+// Codes Firebase purement techniques (infra) : leur message natif n'a aucune valeur
+// pour l'utilisateur → on le remplace par un message convivial par type.
+// NB : on n'inclut PAS failed-precondition / invalid-argument / not-found : les
+// callables métier les utilisent avec des messages FR utiles à conserver.
+const FIREBASE_INFRA_CODES = new Set([
+  'permission-denied', 'unavailable', 'internal', 'resource-exhausted',
+  'deadline-exceeded', 'unauthenticated', 'cancelled', 'aborted', 'data-loss',
+])
+
+// Marqueurs d'un message technique (Firebase/Firestore/réseau/JS) à masquer.
+const TECHNICAL_MESSAGE_MARKERS =
+  /firebase|firestore|missing or insufficient|could not reach|network request failed|\bxhr\b|https?:\/\/|\binternal\b|at Object\.|TypeError|\(auth\/|\(functions\//i
+
+/**
+ * Message d'erreur destiné à l'utilisateur final.
+ * - Préserve les messages métier propres (français applicatif, raisons de callables).
+ * - Remplace tout contenu technique (Firebase/Firestore/réseau/JS) par un message
+ *   convivial par type. Erreur absente/vide → `fallback`.
+ */
+export const toUserMessage = (error, fallback = 'Une erreur est survenue. Veuillez réessayer.') => {
+  if (!error) return fallback
+
+  const code = typeof error.code === 'string' ? error.code : ''
+  const message = typeof error.message === 'string' ? error.message.trim() : ''
+
+  if (FIREBASE_INFRA_CODES.has(code)) return getUserFriendlyMessage(error)
+  if (!message || TECHNICAL_MESSAGE_MARKERS.test(message)) return getUserFriendlyMessage(error)
+
+  return message
+}
+
 // Wrapper pour les opérations Firestore avec gestion d'erreurs complète
 export const withErrorHandling = async (operation, context = '') => {
   try {

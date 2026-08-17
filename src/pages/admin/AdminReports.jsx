@@ -1,4 +1,5 @@
 import { useState, useCallback, useEffect, useMemo } from 'react'
+import { toUserMessage } from '../../utils/errorHandler'
 import PageHeader from '../../components/ui/PageHeader'
 import ErrorState from '../../components/ui/ErrorState'
 import { getRequestsForReport } from '../../services/adminService'
@@ -134,7 +135,7 @@ function AdminReports() {
       })
       setRequests(data)
     } catch (err) {
-      setError(err.message)
+      setError(toUserMessage(err))
     } finally {
       setLoading(false)
     }

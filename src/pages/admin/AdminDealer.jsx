@@ -1,4 +1,5 @@
 import { useState, useCallback, useEffect } from 'react'
+import { toUserMessage } from '../../utils/errorHandler'
 import { listAllDealerRequests } from '../../services/adminService'
 import { formatCurrency } from '../../utils/formatCurrency'
 import { formatDateTime as formatDate } from '../../utils/formatters'
@@ -93,7 +94,7 @@ function AdminDealer() {
       setLastDoc(result.lastDoc)
       setHasMore(result.hasMore)
     } catch (err) {
-      setError(err.message)
+      setError(toUserMessage(err))
     } finally {
       setLoading(false)
       setLoadingMore(false)
@@ -180,7 +181,7 @@ function AdminDealer() {
                     <td className="px-4 py-3 text-gray-600 whitespace-nowrap">{TYPE_LABELS[r.requestType] ?? r.requestType}</td>
                     <td className="px-4 py-3 font-medium text-gray-800 whitespace-nowrap">{formatCurrency(r.amount)}</td>
                     <td className="px-4 py-3 whitespace-nowrap">
-                      <StatusBadge status={r.status} label={STATUS_LABELS[r.status] ?? r.status} />
+                      <StatusBadge status={r.status} label={STATUS_LABELS[r.status] ?? 'Statut inconnu'} />
                     </td>
                     <td className="px-4 py-3 text-gray-400 text-xs whitespace-nowrap">{formatDate(r.createdAt)}</td>
                     <td className="px-4 py-3 whitespace-nowrap">

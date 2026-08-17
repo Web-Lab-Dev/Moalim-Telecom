@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
+import { toUserMessage } from '../../utils/errorHandler'
 import { useAuth } from '../../context/AuthContext'
 import { useToast } from '../../hooks/useToast'
 import { subscribeDealerBalance, replenishDealerInventory, decreaseDealerInventory } from '../../services/storeTransferService'
@@ -114,7 +115,7 @@ function DealerInventoryBar() {
       showToast(isDecrease ? 'Inventaire diminué.' : 'Inventaire approvisionné.', 'success')
       closeModal()
     } catch (err) {
-      showToast(err?.message || (isDecrease ? 'Échec de la diminution' : "Échec de l'approvisionnement"), 'error')
+      showToast(toUserMessage(err, isDecrease ? 'Échec de la diminution' : "Échec de l'approvisionnement"), 'error')
     } finally {
       setSubmitting(false)
       submittingRef.current = false

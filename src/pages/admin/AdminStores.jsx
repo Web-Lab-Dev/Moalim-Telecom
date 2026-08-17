@@ -1,4 +1,5 @@
 import { useState, useCallback, useEffect } from 'react'
+import { toUserMessage } from '../../utils/errorHandler'
 import { listAllStores, getStoreNetworkBalances } from '../../services/adminService'
 import { formatCurrency } from '../../utils/formatCurrency'
 import PageHeader from '../../components/ui/PageHeader'
@@ -141,7 +142,7 @@ function AdminStores() {
       setLastDoc(result.lastDoc)
       setHasMore(result.hasMore)
     } catch (err) {
-      setError(err.message)
+      setError(toUserMessage(err))
     } finally {
       setLoading(false)
       setLoadingMore(false)

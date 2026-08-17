@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react'
+import { toUserMessage } from '../../utils/errorHandler'
 import { useAuth } from '../../context/AuthContext'
 import { useToast } from '../../hooks/useToast'
 import { useSimpleNetworkData } from '../../hooks/useSimpleNetworkData'
@@ -55,7 +56,7 @@ function DealerTransferForm() {
     return subscribeStoreTransfers({
       storeId,
       onUpdate: setTransfers,
-      onError: (err) => showToast(err.message, 'error'),
+      onError: (err) => showToast(toUserMessage(err), 'error'),
     })
   }, [storeId, showToast])
 
@@ -84,7 +85,7 @@ function DealerTransferForm() {
       setAmount('')
       setPending(null)
     } catch (err) {
-      showToast(err?.message || "Échec de l'envoi au dealer", 'error')
+      showToast(toUserMessage(err, "Échec de l'envoi au dealer"), 'error')
     } finally {
       setIsSubmitting(false)
       submittingRef.current = false
@@ -194,7 +195,7 @@ function DealerTransferForm() {
                     <td className="px-4 py-3 text-gray-700 whitespace-nowrap">{STORE_TRANSFER_TYPE_LABELS[t.transferType] ?? t.transferType}</td>
                     <td className="px-4 py-3 font-medium text-gray-800 whitespace-nowrap">{formatCurrency(t.amount)}</td>
                     <td className="px-4 py-3 whitespace-nowrap">
-                      <StatusBadge status={t.status} label={DEALER_REQUEST_STATUS_LABELS[t.status] ?? t.status} />
+                      <StatusBadge status={t.status} label={DEALER_REQUEST_STATUS_LABELS[t.status] ?? 'Statut inconnu'} />
                     </td>
                     <td className="px-4 py-3 whitespace-nowrap">
                       <RejectionRemarkButton

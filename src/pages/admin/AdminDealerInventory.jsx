@@ -1,4 +1,5 @@
 import { useState, useCallback, useEffect } from 'react'
+import { toUserMessage } from '../../utils/errorHandler'
 import { listDealerInventoryMovements } from '../../services/adminService'
 import { formatCurrency } from '../../utils/formatCurrency'
 import { formatDateTime as formatDate } from '../../utils/formatters'
@@ -64,7 +65,7 @@ function AdminDealerInventory() {
       setLastDoc(result.lastDoc)
       setHasMore(result.hasMore)
     } catch (err) {
-      setError(err.message)
+      setError(toUserMessage(err))
     } finally {
       setLoading(false)
       setLoadingMore(false)

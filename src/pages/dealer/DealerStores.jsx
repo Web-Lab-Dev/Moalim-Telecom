@@ -1,4 +1,5 @@
 import { useState, useCallback, useEffect } from 'react'
+import { toUserMessage } from '../../utils/errorHandler'
 import DealerStoreCard from '../../components/dealer/DealerStoreCard'
 import { listActiveStores, getStoreBalances } from '../../services/dealerService'
 
@@ -50,7 +51,7 @@ function DealerStores() {
       setHasLoaded(true)
       await loadBalances(result.stores)
     } catch (err) {
-      setError(err.message)
+      setError(toUserMessage(err))
       setHasLoaded(true)
     } finally {
       setLoading(false)
@@ -67,7 +68,7 @@ function DealerStores() {
       setHasMore(result.hasMore)
       await loadBalances(result.stores)
     } catch (err) {
-      setError(err.message)
+      setError(toUserMessage(err))
     } finally {
       setLoadingMore(false)
     }

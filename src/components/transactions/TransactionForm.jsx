@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo, useCallback } from 'react'
+import { toUserMessage } from '../../utils/errorHandler'
 import ClientSearch from './ClientSearch'
 import ClientInfoDisplay from './ClientInfoDisplay'
 import { useToast } from '../../hooks/useToast'
@@ -293,7 +294,7 @@ function TransactionForm({ clients }) {
       setTransactionType('')
       setPendingConfirmation(null)
     } catch (error) {
-      showToast(error?.message || 'Erreur lors de la sauvegarde de la transaction', 'error')
+      showToast(toUserMessage(error, 'Erreur lors de la sauvegarde de la transaction'), 'error')
       logger.user.error('Transaction save', error)
     } finally {
       setIsSubmitting(false)

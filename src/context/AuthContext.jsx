@@ -15,6 +15,7 @@ import {
 import { doc, setDoc, getDoc, serverTimestamp, writeBatch } from 'firebase/firestore'
 import { auth, db } from '../config/firebase'
 import { getAuthErrorMessage } from '../utils/authHelpers'
+import { toUserMessage } from '../utils/errorHandler'
 import { AUTH_ROLES } from '../constants/authMessages'
 import { FIRESTORE_CONFIG } from '../constants/firestoreConstants'
 import { firestoreService } from '../services/firestore'
@@ -304,7 +305,7 @@ export const AuthProvider = ({ children }) => {
         )
       } catch (err) {
         if (resolutionId !== authResolutionIdRef.current) return
-        setError(err.message || 'Accès non autorisé')
+        setError(toUserMessage(err, 'Accès non autorisé'))
         setUserProfile(null)
         setActiveStore(null)
         firestoreService.setActiveStore(null)

@@ -1,4 +1,5 @@
 import { useState, useCallback, useEffect } from 'react'
+import { toUserMessage } from '../../utils/errorHandler'
 import { useAuth } from '../../context/AuthContext'
 import { listDealerRequests } from '../../services/dealerService'
 import { subscribePartnerDeposits } from '../../services/storeTransferService'
@@ -63,7 +64,7 @@ function DealerHistory() {
       setLastDoc(result.lastDoc)
       setHasMore(result.hasMore)
     } catch (err) {
-      setError(err.message)
+      setError(toUserMessage(err))
     } finally {
       setLoading(false)
       setLoadingMore(false)
@@ -172,7 +173,7 @@ function DealerHistory() {
                     <td className="px-4 py-3 text-gray-600 whitespace-nowrap">{r.typeLabel}</td>
                     <td className="px-4 py-3 font-medium text-gray-800 whitespace-nowrap">{formatCurrency(r.amount)}</td>
                     <td className="px-4 py-3 whitespace-nowrap">
-                      <StatusBadge status={r.status} label={DEALER_REQUEST_STATUS_LABELS[r.status] ?? r.status} />
+                      <StatusBadge status={r.status} label={DEALER_REQUEST_STATUS_LABELS[r.status] ?? 'Statut inconnu'} />
                     </td>
                     <td className="px-4 py-3 whitespace-nowrap">
                       <RejectionRemarkButton storeName={r.label} reason={r.rejectionReason} testId={`remark-btn-${r.id}`} />

@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import { useToast } from '../hooks/useToast'
 import { getStorageKey } from '../config/clientIsolation'
 import { NETWORK_OPTIONS, networkFieldKeys } from '../utils/constants'
+import { toUserMessage } from '../utils/errorHandler'
 import Toast from './Toast'
 
 // Champs « comptes agent » générés depuis le profil : pour chaque réseau,
@@ -124,7 +125,7 @@ function ClientForm({ onSubmit, initialData = null, title = 'Ajouter un client' 
       }
     } catch (error) {
       console.error('Erreur formulaire client:', error)
-      showToast(error.message || 'Impossible d’enregistrer le client', 'error')
+      showToast(toUserMessage(error, 'Impossible d’enregistrer le client'), 'error')
     } finally {
       setIsSubmitting(false)
     }

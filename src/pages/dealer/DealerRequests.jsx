@@ -1,4 +1,5 @@
 import { useState, useCallback, useEffect, useRef, useMemo } from 'react'
+import { toUserMessage } from '../../utils/errorHandler'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../../context/AuthContext'
 import { listDealerRequests, subscribeDealerRequests } from '../../services/dealerService'
@@ -96,13 +97,13 @@ function DealerRequests() {
           setHasLoaded(true)
         },
         onError: (err) => {
-          setError(err.message)
+          setError(toUserMessage(err))
           setLoading(false)
           setHasLoaded(true)
         },
       })
     } catch (err) {
-      setError(err.message)
+      setError(toUserMessage(err))
       setLoading(false)
       setHasLoaded(true)
     }
@@ -155,7 +156,7 @@ function DealerRequests() {
       setHasMore(result.hasMore)
     } catch (err) {
       if (generationAtStart !== requestGenerationRef.current) return
-      setError(err.message)
+      setError(toUserMessage(err))
     } finally {
       // Ne remettre loadingMore à false que si cette opération est toujours
       // la dernière en date ET que le contexte n'a pas changé.

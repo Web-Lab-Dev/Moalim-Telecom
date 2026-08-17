@@ -172,7 +172,7 @@ function DealerDashboard() {
                     <td className="px-4 py-3 text-gray-600 whitespace-nowrap">{TYPE_LABELS[r.requestType] ?? r.requestType}</td>
                     <td className="px-4 py-3 font-medium text-gray-800 whitespace-nowrap">{formatCurrency(r.amount)}</td>
                     <td className="px-4 py-3 whitespace-nowrap">
-                      <StatusBadge status={r.status} label={STATUS_LABELS[r.status] ?? r.status} />
+                      <StatusBadge status={r.status} label={STATUS_LABELS[r.status] ?? 'Statut inconnu'} />
                     </td>
                     <td className="px-4 py-3 whitespace-nowrap">
                       <RejectionRemarkButton
