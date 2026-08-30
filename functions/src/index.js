@@ -14,8 +14,15 @@
 
 import { initializeApp, getApps } from 'firebase-admin/app'
 import { getFirestore, FieldValue } from 'firebase-admin/firestore'
-import { onCall } from 'firebase-functions/v2/https'
+import { onCall, onRequest } from 'firebase-functions/v2/https'
+import { onDocumentCreated } from 'firebase-functions/v2/firestore'
+import { defineSecret } from 'firebase-functions/params'
+import { write } from 'firebase-functions/logger'
 import { wrapCallable } from './callable.js'
+import { ingestSmsHandler, errorToHttp, shouldLogError } from './sms/ingestSms.js'
+import { buildProcessResult } from './sms/processSms.js'
+import { DECISION_LOG_COLLECTION } from './sms/decision.js'
+import { buildSafeUnexpectedErrorLog, writeSafeErrorLog } from './logging.js'
 import { confirmDealerRequestHandler } from './dealerRequests/confirmDealerRequest.js'
 import { rejectDealerRequestHandler } from './dealerRequests/rejectDealerRequest.js'
 import { createDealerClosureHandler } from './closures/createDealerClosure.js'
@@ -99,4 +106,74 @@ export const decreaseDealerInventory = onCall(
 export const createPartnerDeposit = onCall(
   { region: 'europe-west1', enforceAppCheck: false },
   wrapCallable(createPartnerDepositHandler, deps)
+)
+
+// ── Passerelle SMS : ingestion des SMS bruts (endpoint HTTPS) ────────────────
+// Secret partagé avec la passerelle (téléphone Android). Configuré via Secret
+// Manager : firebase functions:secrets:set SMS_GATEWAY_SECRET.
+const SMS_GATEWAY_SECRET = defineSecret('SMS_GATEWAY_SECRET')
+
+export const ingestSms = onRequest(
+  // maxInstances borne le coût/abus d'un endpoint public (passerelle = faible volume).
+  { region: 'europe-west1', secrets: [SMS_GATEWAY_SECRET], maxInstances: 10 },
+  async (req, res) => {
+    try {
+      const result = await ingestSmsHandler(
+        { method: req.method, secret: req.get('X-Gateway-Secret'), body: req.body },
+        { db, expectedSecret: SMS_GATEWAY_SECRET.value(), serverTimestamp: FieldValue.serverTimestamp() },
+      )
+      res.status(result.status).json(result.json)
+    } catch (err) {
+      // Log sûr des erreurs inattendues ET du cas « secret non configuré » (M3).
+      // Les erreurs auth/validation (4xx) sont attendues et non journalisées.
+      if (shouldLogError(err)) {
+        try {
+          writeSafeErrorLog(write, buildSafeUnexpectedErrorLog({ action: 'ingestSms', error: err }))
+        } catch { /* le logging ne doit jamais modifier la réponse */ }
+      }
+      const { status, json } = errorToHttp(err)
+      res.status(status).json(json)
+    }
+  },
+)
+
+// ── Passerelle SMS : traitement (parse + décision) à la création d'un SMS ─────
+// Déclenché par la création de smsInbox/{smsId}. En mode « shadow » (défaut),
+// journalise la décision dans decisionLog SANS aucune écriture financière.
+// L'écriture financière réelle (mode « live ») sera branchée ici ultérieurement.
+export const processSms = onDocumentCreated(
+  { region: 'europe-west1', document: 'smsInbox/{smsId}' },
+  async (event) => {
+    const snap = event.data
+    if (!snap) return
+    const smsInboxId = event.params.smsId
+
+    let configData = null
+    try {
+      const configSnap = await db.doc('config/smsGateway').get()
+      configData = configSnap.exists ? configSnap.data() : null
+    } catch {
+      configData = null // défaut sûr : shadow, activé
+    }
+
+    const result = buildProcessResult(
+      smsInboxId,
+      snap.data(),
+      configData,
+      { serverTimestamp: FieldValue.serverTimestamp() },
+    )
+    if (result.skip) return
+
+    // Idempotence : decisionLog/{smsId} (= hash). create() ignore un rejeu du trigger.
+    try {
+      await db.doc(`${DECISION_LOG_COLLECTION}/${smsInboxId}`).create(result.record)
+    } catch (err) {
+      const alreadyExists = err?.code === 6 || /ALREADY_EXISTS/i.test(String(err?.message))
+      if (!alreadyExists) {
+        try {
+          writeSafeErrorLog(write, buildSafeUnexpectedErrorLog({ action: 'processSms', error: err }))
+        } catch { /* le logging ne doit jamais faire échouer le trigger */ }
+      }
+    }
+  },
 )
