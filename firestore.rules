@@ -413,6 +413,31 @@ service cloud.firestore {
     }
 
     // ─────────────────────────────────────────────────────────────
+    // Passerelle SMS — SMS bruts (piste d'audit immuable)
+    // Écriture exclusivement par les Cloud Functions (Admin SDK).
+    // Lecture réservée au gérant de la boutique concernée (ou system_manager).
+    // Le client ne peut JAMAIS créer/modifier/supprimer un SMS d'audit.
+    // ─────────────────────────────────────────────────────────────
+
+    match /smsInbox/{smsId} {
+      allow read: if isStoreAdmin(resource.data.storeId) || isSystemManager();
+      allow create, update, delete: if false;
+    }
+
+    // Journal des décisions (parse + action) — écriture Functions Admin only.
+    match /decisionLog/{decisionId} {
+      allow read: if isStoreAdmin(resource.data.storeId) || isSystemManager();
+      allow create, update, delete: if false;
+    }
+
+    // Configuration passerelle SMS (kill switch + mode shadow/live).
+    // Écriture réservée à la console/Admin ; lecture gérant / system_manager.
+    match /config/{configId} {
+      allow read: if hasProfile() || isSystemManager();
+      allow write: if false;
+    }
+
+    // ─────────────────────────────────────────────────────────────
     // Données par boutique (V1)
     // ─────────────────────────────────────────────────────────────
 
