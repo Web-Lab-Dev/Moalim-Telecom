@@ -108,6 +108,7 @@ import DealerStores from '../../src/pages/dealer/DealerStores'
 import NewDealerRequest from '../../src/pages/dealer/NewDealerRequest'
 import DealerRequests from '../../src/pages/dealer/DealerRequests'
 import { formatCurrency } from '../../src/utils/formatCurrency'
+import { DEALER_NETWORKS, DEALER_NETWORK, IS_DEALER_MULTI_NETWORK } from '../../src/constants/dealerConstants'
 
 // ---------------------------------------------------------------------------
 // Fixtures
@@ -406,12 +407,25 @@ describe('TC-031-NEW — NewDealerRequest', () => {
     })
   })
 
-  it('[NEW-02] champ réseau non modifiable (readonly)', async () => {
+  // Le champ réseau a deux formes selon le profil client (NewDealerRequest.jsx:350) :
+  //   mono-réseau  → input en lecture seule, le réseau n'est pas un choix ;
+  //   multi-réseaux → sélecteur limité aux réseaux du profil.
+  // Le test couvre les deux branches pour rester valable quel que soit le client.
+  it('[NEW-02] réseau en lecture seule (mono) ou sélecteur borné au profil (multi)', async () => {
     renderWithRouter(NewDealerRequest, {}, '/dealer/requests/new')
-    await waitFor(() => screen.getByTestId('network-display'))
-    const el = screen.getByTestId('network-display')
-    const isReadonly = el.getAttribute('readonly') !== null || el.getAttribute('disabled') !== null
-    expect(isReadonly).toBe(true)
+
+    if (IS_DEALER_MULTI_NETWORK) {
+      const select = await screen.findByTestId('select-network')
+      expect(select.tagName).toBe('SELECT')
+      expect(Array.from(select.options).map(o => o.value)).toEqual(DEALER_NETWORKS)
+      expect(screen.queryByTestId('network-display')?.tagName).not.toBe('INPUT')
+    } else {
+      const el = await screen.findByTestId('network-display')
+      const isReadonly = el.getAttribute('readonly') !== null || el.getAttribute('disabled') !== null
+      expect(isReadonly).toBe(true)
+      expect(el.value).toBe(DEALER_NETWORK)
+      expect(screen.queryByTestId('select-network')).toBeNull()
+    }
   })
 
   it('[NEW-03] erreur chargement boutiques → message d\'erreur', async () => {

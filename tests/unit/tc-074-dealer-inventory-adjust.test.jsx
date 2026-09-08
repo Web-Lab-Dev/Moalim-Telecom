@@ -41,6 +41,13 @@ vi.mock('../../src/hooks/useToast', () => ({
 }))
 
 import DealerInventoryBar from '../../src/components/dealer/DealerInventoryBar'
+import { DEALER_NETWORKS, IS_DEALER_MULTI_NETWORK } from '../../src/constants/dealerConstants'
+
+// Le réseau n'est transmis que sur un profil multi-réseaux
+// (DealerInventoryBar.jsx:111). Par défaut le formulaire cible le premier
+// réseau du profil. On construit l'attendu depuis le profil actif pour que
+// le test reste valable chez un client mono comme multi-réseaux.
+const payload = (base) => (IS_DEALER_MULTI_NETWORK ? { ...base, network: DEALER_NETWORKS[0] } : base)
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -72,7 +79,7 @@ describe('TC-074 — DealerInventoryBar : modale d\'ajustement', () => {
     typeAmount('5000')
     fireEvent.click(screen.getByTestId('dealer-adjust-submit'))
     await waitFor(() => {
-      expect(mocks.replenishDealerInventory).toHaveBeenCalledWith({ resource: 'stock', amount: '5000' })
+      expect(mocks.replenishDealerInventory).toHaveBeenCalledWith(payload({ resource: 'stock', amount: '5000' }))
     })
     expect(mocks.decreaseDealerInventory).not.toHaveBeenCalled()
   })
@@ -85,7 +92,7 @@ describe('TC-074 — DealerInventoryBar : modale d\'ajustement', () => {
     typeAmount('3000')
     fireEvent.click(screen.getByTestId('dealer-adjust-submit'))
     await waitFor(() => {
-      expect(mocks.decreaseDealerInventory).toHaveBeenCalledWith({ resource: 'liquidite', amount: '3000' })
+      expect(mocks.decreaseDealerInventory).toHaveBeenCalledWith(payload({ resource: 'liquidite', amount: '3000' }))
     })
     expect(mocks.replenishDealerInventory).not.toHaveBeenCalled()
   })

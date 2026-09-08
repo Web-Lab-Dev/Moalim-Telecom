@@ -18,7 +18,12 @@
  *
  * Colonnes exportées (ordre final) :
  *   Boutique | Nom | Prénom | Numéro d'identité | Numéro personnel |
- *   Numéro agent / Code agent | Localité | Agent commercial | Date d'ajout
+ *   <2 colonnes par réseau du profil> | Localité | Agent commercial | Date d'ajout
+ *
+ *   Le bloc réseau est dérivé de NETWORK_OPTIONS (profil client actif) : deux
+ *   colonnes par réseau, « <Réseau> - Numéro agent » puis « <Réseau> - Code
+ *   agent ». Les assertions ci-dessous portent donc sur la STRUCTURE et non
+ *   sur un nombre de colonnes figé, qui varierait d'un client à l'autre.
  *
  * Fichiers source :
  *   - src/utils/excelUtils.js (resolveClientStoreName, exportClientsToXLSM)
@@ -30,6 +35,13 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { resolveClientStoreName, exportClientsToXLSM, parseWorksheetRows } from '../../src/utils/excelUtils.js'
 import { EXCEL_HEADERS } from '../../src/constants/index.js'
+import { NETWORK_OPTIONS, networkFieldKeys } from '../../src/utils/constants.js'
+
+// Structure attendue de EXCEL_HEADERS, quel que soit le profil client :
+//   5 colonnes fixes | 2 colonnes par réseau | 3 colonnes fixes
+const HEAD_COLS = ['Boutique', 'Nom', 'Prénom', "Numéro d'identité", 'Numéro personnel']
+const TAIL_COLS = ['Localité', 'Agent commercial', "Date d'ajout"]
+const idx = (label) => EXCEL_HEADERS.indexOf(label)
 
 // ---------------------------------------------------------------------------
 // Fixtures
@@ -164,22 +176,22 @@ describe('EXCEL_HEADERS', () => {
     expect(EXCEL_HEADERS[0]).toBe('Boutique')
   })
 
-  it('contient 9 colonnes (Boutique + 8 champs client)', () => {
-    expect(EXCEL_HEADERS).toHaveLength(9)
+  it('longueur = 5 fixes + 2 par réseau + 3 fixes', () => {
+    expect(EXCEL_HEADERS).toHaveLength(HEAD_COLS.length + 2 * NETWORK_OPTIONS.length + TAIL_COLS.length)
   })
 
-  it('ordre exact des colonnes', () => {
-    expect(EXCEL_HEADERS).toEqual([
-      'Boutique',
-      'Nom',
-      'Prénom',
-      "Numéro d'identité",
-      'Numéro personnel',
-      'Numéro agent / Code agent',
-      'Localité',
-      'Agent commercial',
-      "Date d'ajout",
-    ])
+  it('ordre exact des colonnes (tête | bloc réseau | queue)', () => {
+    const bloc = NETWORK_OPTIONS.flatMap((r) => [`${r} - Numéro agent`, `${r} - Code agent`])
+    expect(EXCEL_HEADERS).toEqual([...HEAD_COLS, ...bloc, ...TAIL_COLS])
+  })
+
+  it('chaque réseau du profil a exactement 2 colonnes, numéro avant code', () => {
+    for (const reseau of NETWORK_OPTIONS) {
+      const iNumero = idx(`${reseau} - Numéro agent`)
+      const iCode = idx(`${reseau} - Code agent`)
+      expect(iNumero).toBeGreaterThan(-1)
+      expect(iCode).toBe(iNumero + 1)
+    }
   })
 })
 
@@ -300,28 +312,48 @@ describe('exportClientsToXLSM — mapping des données', () => {
     expect(String(rows[1][4])).toMatch(/^0/)
   })
 
-  it('colonne Orange / Code agent (index 5) non altérée', async () => {
+  it('colonne Numéro agent du premier réseau du profil non altérée', async () => {
+    const premier = NETWORK_OPTIONS[0]
+    const { numero } = networkFieldKeys(premier)
     await exportClientsToXLSM([validClient], 'test', storesById)
     const rows = XLSX.__getCapturedRows()
-    expect(rows[1][5]).toBe(validClient.orange)
+    expect(rows[1][idx(`${premier} - Numéro agent`)]).toBe(validClient[numero])
   })
 
-  it('colonne Localité (index 6) non altérée', async () => {
+  it('colonne Localité non altérée', async () => {
     await exportClientsToXLSM([validClient], 'test', storesById)
     const rows = XLSX.__getCapturedRows()
-    expect(rows[1][6]).toBe(validClient.localite)
+    expect(rows[1][idx('Localité')]).toBe(validClient.localite)
   })
 
-  it('colonne Agent commercial (index 7) non altérée', async () => {
+  it('colonne Agent commercial non altérée', async () => {
     await exportClientsToXLSM([validClient], 'test', storesById)
     const rows = XLSX.__getCapturedRows()
-    expect(rows[1][7]).toBe(validClient.agentCommercial)
+    expect(rows[1][idx('Agent commercial')]).toBe(validClient.agentCommercial)
   })
 
-  it('colonne Date ajout (index 8) non altérée', async () => {
+  it('colonne Date ajout non altérée', async () => {
     await exportClientsToXLSM([validClient], 'test', storesById)
     const rows = XLSX.__getCapturedRows()
-    expect(rows[1][8]).toBe(validClient.dateAjout)
+    expect(rows[1][idx("Date d'ajout")]).toBe(validClient.dateAjout)
+  })
+
+  // Le bloc réseau doit rester aligné sur les en-têtes : une valeur écrite
+  // sous « X - Numéro agent » ne doit jamais atterrir dans la colonne d'un
+  // autre réseau. C'est le décalage d'index qui a cassé ces tests en août.
+  it('chaque valeur réseau atterrit sous sa propre colonne', async () => {
+    const client = { ...validClient }
+    NETWORK_OPTIONS.forEach((reseau, i) => {
+      const { numero, code } = networkFieldKeys(reseau)
+      client[numero] = `NUM-${i}`
+      client[code] = `COD-${i}`
+    })
+    await exportClientsToXLSM([client], 'test', storesById)
+    const rows = XLSX.__getCapturedRows()
+    NETWORK_OPTIONS.forEach((reseau, i) => {
+      expect(rows[1][idx(`${reseau} - Numéro agent`)]).toBe(`NUM-${i}`)
+      expect(rows[1][idx(`${reseau} - Code agent`)]).toBe(`COD-${i}`)
+    })
   })
 
   it('nom de la feuille reste "Clients"', async () => {
@@ -360,9 +392,9 @@ describe('exportClientsToXLSM — mapping des données', () => {
     expect(rows[1][0]).toBe('AKAYIS KOUPELA')
   })
 
-  it('largeur des colonnes = 9 entrées (une par colonne)', () => {
-    // Vérification indirecte : EXCEL_HEADERS a 9 entrées, donc !cols aura 9 entrées
-    expect(EXCEL_HEADERS).toHaveLength(9)
+  it('largeur des colonnes = une entrée par colonne', () => {
+    // Vérification indirecte : !cols est dimensionné sur EXCEL_HEADERS.
+    expect(EXCEL_HEADERS).toHaveLength(HEAD_COLS.length + 2 * NETWORK_OPTIONS.length + TAIL_COLS.length)
   })
 })
 
