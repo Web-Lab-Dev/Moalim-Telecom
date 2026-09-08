@@ -444,14 +444,23 @@ describe('TC-078-SH — listStoreHistory', () => {
     await expect(listStoreHistory({})).rejects.toThrow('storeId requis pour listStoreHistory.')
   })
 
-  it('[SH-02] tri client-side décroissant + storeName par défaut = storeId', async () => {
+  // storeName omis → libellé neutre, JAMAIS le storeId : celui-ci est une valeur
+  // technique qui ne doit pas remonter dans l'UI (699a106).
+  it('[SH-02] tri client-side décroissant + storeName par défaut = libellé neutre', async () => {
     mocks.getDocs.mockResolvedValue(makeQuerySnap([
       { __id: 'h1', createdAt: ts(100) },
       { __id: 'h2', createdAt: ts(200) },
     ]))
     const res = await listStoreHistory({ storeId: 'store-a' })
     expect(res.records.map(r => r.id)).toEqual(['h2', 'h1'])
-    expect(res.records[0].storeName).toBe('store-a')
+    expect(res.records[0].storeName).toBe('Boutique inconnue')
+    expect(res.records[0].storeName).not.toBe('store-a')
+  })
+
+  it('[SH-03] storeName fourni → utilisé tel quel', async () => {
+    mocks.getDocs.mockResolvedValue(makeQuerySnap([{ __id: 'h1', createdAt: ts(100) }]))
+    const res = await listStoreHistory({ storeId: 'store-a', storeName: 'Boutique Alpha' })
+    expect(res.records[0].storeName).toBe('Boutique Alpha')
   })
 })
 
