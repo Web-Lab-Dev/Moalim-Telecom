@@ -5,6 +5,7 @@
  */
 
 import assert from 'node:assert/strict'
+import { readdirSync, readFileSync } from 'node:fs'
 import { DealerRequestError, HTTP_CODES } from './src/errors.js'
 import {
   validateAuthUid,
@@ -40,6 +41,39 @@ import { wrapCallable } from './src/callable.js'
   for (const [code, httpCode] of Object.entries(HTTP_CODES)) {
     assert.ok(validCodes.has(httpCode), `HTTP_CODES.${code} = "${httpCode}" n'est pas un code HttpsError valide`)
   }
+}
+
+// ── §2b ANTI-DÉRIVE : tout code levé doit être mappé dans HTTP_CODES ─────────
+// DealerRequestError applique `HTTP_CODES[code] ?? 'internal'`. Un code oublié
+// dans la table ne casse donc rien visiblement : il transforme une erreur métier
+// légitime (400 invalid-argument) en 500 internal, avec un message générique côté
+// client. C'est ce qui est arrivé à INVALID_TRANSFER_NETWORK.
+{
+  const dir = new URL('./src/', import.meta.url)
+  const fichiers = []
+  const parcourir = (u) => {
+    for (const e of readdirSync(u, { withFileTypes: true })) {
+      const enfant = new URL(e.name + (e.isDirectory() ? '/' : ''), u)
+      if (e.isDirectory()) parcourir(enfant)
+      else if (e.name.endsWith('.js')) fichiers.push(enfant)
+    }
+  }
+  parcourir(dir)
+
+  const codesLeves = new Set()
+  for (const f of fichiers) {
+    const src = readFileSync(f, 'utf8')
+    for (const m of src.matchAll(/new DealerRequestError\(\s*'([A-Z0-9_]+)'/g)) {
+      codesLeves.add(m[1])
+    }
+  }
+  assert.ok(codesLeves.size > 20, `trop peu de codes détectés (${codesLeves.size}) — le scan est cassé`)
+
+  const orphelins = [...codesLeves].filter((c) => !(c in HTTP_CODES)).sort()
+  assert.deepEqual(
+    orphelins, [],
+    `codes levés mais absents de HTTP_CODES (donc renvoyés en 500 internal) : ${orphelins.join(', ')}`,
+  )
 }
 
 // ── §3 validateAuthUid ───────────────────────────────────────────────────────

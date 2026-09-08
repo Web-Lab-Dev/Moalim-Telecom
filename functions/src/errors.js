@@ -44,6 +44,7 @@ export const HTTP_CODES = {
   INVALID_TRANSFER_TYPE:        'invalid-argument',
   INVALID_TRANSFER_AMOUNT:      'invalid-argument',
   INVALID_TRANSFER_ID:          'invalid-argument',
+  INVALID_TRANSFER_NETWORK:     'invalid-argument',
   INVALID_TRANSFER_DATA:        'failed-precondition',
   TRANSFER_NOT_FOUND:           'not-found',
   TRANSFER_NOT_PENDING:         'failed-precondition',
