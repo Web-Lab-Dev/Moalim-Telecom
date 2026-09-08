@@ -19,12 +19,14 @@ import {
   normalizeNetworkBalances as frontNormalize,
   mapPaymentMethodToNetwork as frontMap,
   applySettlementImpact as frontApply,
+  applyInitialTransactionImpact as frontInitial,
 } from '../../src/utils/financialImpact.js'
 
 import {
   normalizeNetworkBalances as fnNormalize,
   mapPaymentMethodToNetwork as fnMap,
   applySettlementImpact as fnApply,
+  applyInitialTransactionImpact as fnInitial,
 } from '../../functions/src/settlements/financialUtils.js'
 
 // ---------------------------------------------------------------------------
@@ -198,5 +200,61 @@ describe('TC-081-DIV — divergence assumée : validateFcfaAmount côté front s
     await expect(
       addTransactionPaymentHandler(request, { db, FieldValue })
     ).rejects.toMatchObject({ code: 'INVALID_SETTLEMENT_AMOUNT' })
+  })
+})
+
+// ---------------------------------------------------------------------------
+// §INIT — parité de applyInitialTransactionImpact
+//
+// Cette fonction a été clonée côté functions pour la passerelle SMS : elle crée
+// une transaction serveur avec le MÊME impact sur les soldes qu'une saisie
+// manuelle. Elle échappait à ce fichier, donc au seul test qui protège contre la
+// dérive entre les deux copies — précisément le défaut que TC-081 existe pour
+// empêcher. Le balayage ci-dessous compare les DEUX implémentations sur toutes
+// les combinaisons type × statut × montant plutôt que sur des valeurs figées :
+// un attendu écrit à la main resterait vert si les deux copies divergeaient.
+// ---------------------------------------------------------------------------
+
+describe('TC-081 §INIT — applyInitialTransactionImpact : front ↔ functions', () => {
+  const soldes = () => ({ Orange: { stock: 1000, liquidite: 500 } })
+
+  const executer = (fn, tx) => {
+    try { return { valeur: fn(soldes(), tx), leve: false } }
+    catch { return { valeur: null, leve: true } }
+  }
+
+  const TYPES = ['Dépôt', 'Retrait', 'Crédit']
+  const STATUTS = ['Non Terminées', 'Validée']
+  const MONTANTS = [1, 300, 999999]
+
+  for (const type of TYPES) {
+    for (const statut of STATUTS) {
+      for (const montant of MONTANTS) {
+        it(`[INIT] ${type} / ${statut} / ${montant} → impact identique`, () => {
+          const tx = { type, statut, montant, reseau: 'Orange' }
+          const f = executer(frontInitial, tx)
+          const g = executer(fnInitial, tx)
+          expect(g.leve).toBe(f.leve)
+          if (!f.leve) expect(g.valeur).toEqual(f.valeur)
+        })
+      }
+    }
+  }
+
+  // Montants illégaux : les deux doivent REFUSER. Seul le libellé diffère —
+  // divergence documentée, de même nature que §DIV pour applySettlementImpact.
+  const MONTANTS_ILLEGAUX = [0, -5, 1.5, Number.NaN, 2 ** 53]
+  for (const montant of MONTANTS_ILLEGAUX) {
+    it(`[INIT-REJET] montant ${String(montant)} refusé des deux côtés`, () => {
+      const tx = { type: 'Dépôt', statut: 'Non Terminées', montant, reseau: 'Orange' }
+      expect(executer(frontInitial, tx).leve).toBe(true)
+      expect(executer(fnInitial, tx).leve).toBe(true)
+    })
+  }
+
+  it('[INIT-CREDIT] Crédit validé interdit des deux côtés', () => {
+    const tx = { type: 'Crédit', statut: 'Validée', montant: 100, reseau: 'Orange' }
+    expect(() => frontInitial(soldes(), tx)).toThrow(/credit/i)
+    expect(() => fnInitial(soldes(), tx)).toThrow(/credit/i)
   })
 })
