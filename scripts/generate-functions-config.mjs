@@ -14,6 +14,7 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { dirname, resolve } from 'node:path'
 import { resolveProfile } from '../config/clients/index.js'
+import { resolveConfiguredClient } from './lib/resolveConfiguredClient.mjs'
 import { generateDealerProfileFile } from './lib/generateDealerProfile.mjs'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
@@ -27,12 +28,21 @@ function argValue(flag) {
 const clientId = argValue('--client')
 const check = process.argv.includes('--check')
 
-if (!clientId) {
-  console.error('Usage : node scripts/generate-functions-config.mjs --client <id> [--check]')
-  process.exit(2)
+// --client est optionnel : sans lui, on cible le client CONFIGURÉ dans cet
+// environnement (CLIENT_ID, sinon VITE_CLIENT_ID du .env). C'est ce qui permet
+// aux hooks predeploy de firebase.json de rester valables d'un client à l'autre.
+let clientCible = clientId
+if (!clientCible) {
+  try {
+    clientCible = resolveConfiguredClient()
+  } catch (err) {
+    console.error(err.message)
+    console.error('Usage : node scripts/generate-functions-config.mjs [--client <id>] [--check]')
+    process.exit(2)
+  }
 }
 
-const profile = resolveProfile(clientId)
+const profile = resolveProfile(clientCible)
 const generated = generateDealerProfileFile(profile)
 
 const current = readFileSync(targetPath, 'utf8')
@@ -42,11 +52,11 @@ const next = generated.replace(/\n/g, eol)
 
 if (check) {
   if (next !== current) {
-    console.error(`Dérive : functions/src/config/dealerProfile.js ne correspond pas au profil "${clientId}". Régénérez sans --check.`)
+    console.error(`Dérive : functions/src/config/dealerProfile.js ne correspond pas au profil "${clientCible}". Régénérez sans --check.`)
     process.exit(1)
   }
-  console.log(`OK — dealerProfile.js à jour pour le profil "${clientId}".`)
+  console.log(`OK — dealerProfile.js à jour pour le profil "${clientCible}".`)
 } else {
   writeFileSync(targetPath, next)
-  console.log(`functions/src/config/dealerProfile.js régénéré pour le profil "${clientId}".`)
+  console.log(`functions/src/config/dealerProfile.js régénéré pour le profil "${clientCible}".`)
 }

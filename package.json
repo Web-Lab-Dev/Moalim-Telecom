@@ -9,6 +9,8 @@
     "build": "vite build && node scripts/compatCss.mjs",
     "lint": "eslint .",
     "preview": "vite preview",
+    "verify:artifacts": "node scripts/generate-rules.mjs --check && node scripts/generate-functions-config.mjs --check",
+    "deploy:prod": "firebase deploy --project production --only firestore:rules,firestore:indexes,functions",
     "account:diagnose": "node scripts/diagnoseAccount.mjs",
     "account:reset-link": "node scripts/generatePasswordResetLink.mjs",
     "account:test-login": "node --env-file=.env scripts/testClientLogin.mjs",

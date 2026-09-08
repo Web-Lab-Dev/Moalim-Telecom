@@ -1,11 +1,17 @@
 {
   "firestore": {
     "rules": "firestore.rules",
-    "indexes": "firestore.indexes.json"
+    "indexes": "firestore.indexes.json",
+    "predeploy": [
+      "node scripts/generate-rules.mjs --check"
+    ]
   },
   "functions": {
     "source": "functions",
-    "runtime": "nodejs22"
+    "runtime": "nodejs22",
+    "predeploy": [
+      "node scripts/generate-functions-config.mjs --check"
+    ]
   },
   "emulators": {
     "auth": {
