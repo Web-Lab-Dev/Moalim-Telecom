@@ -175,3 +175,44 @@ export function reverseSettlementImpact(balances, txData, paymentMethod) {
   if (targetNetwork === 'Liquidite') return applyLiquidityDelta(balances, delta)
   return adjustBalanceValue(balances, targetNetwork, 'stock', delta)
 }
+
+// ── Impact initial d'une transaction (clone de src/utils/financialImpact.js) ──
+// Parité front↔functions à préserver (cf. en-tête). Utilisé par la passerelle SMS
+// pour créer une transaction côté serveur avec le MÊME impact que la saisie manuelle.
+
+function isDepot(type)   { return normalizeType(type) === 'depot' }
+function isCredit(type)  { return normalizeType(type) === 'credit' }
+function isPending(status)   { return normalizeType(status) === 'non terminees' }
+function isValidated(status) { return normalizeType(status) === 'validee' }
+
+/**
+ * Applique l'impact d'une transaction nouvellement créée sur les soldes.
+ *   pending  : Dépôt/Crédit → stock -= m ; Retrait → stock += m.
+ *   validée  : Dépôt → stock -= m, liquidité += m ; Retrait → liquidité -= m,
+ *              stock += m ; Crédit → interdit.
+ * @param {object} balances
+ * @param {{ type:string, statut:string, montant:number, reseau:string }} txData
+ */
+export function applyInitialTransactionImpact(balances, txData) {
+  const amount = txData.montant
+  if (!Number.isSafeInteger(amount) || amount <= 0) {
+    throw new Error('Montant FCFA invalide (entier strictement positif requis).')
+  }
+  const network = txData.reseau
+
+  if (isPending(txData.statut)) {
+    if (isDepot(txData.type) || isCredit(txData.type)) return adjustBalanceValue(balances, network, 'stock', -amount)
+    if (isRetrait(txData.type)) return adjustBalanceValue(balances, network, 'stock', amount)
+  }
+
+  if (isValidated(txData.statut)) {
+    if (isCredit(txData.type)) throw new Error('Les credits doivent etre rembourses via une methode de paiement')
+    if (isDepot(txData.type)) return applyLiquidityDelta(adjustBalanceValue(balances, network, 'stock', -amount), amount)
+    if (isRetrait(txData.type)) {
+      const afterCash = applyLiquidityDelta(balances, -amount)
+      return adjustBalanceValue(afterCash, network, 'stock', amount)
+    }
+  }
+
+  return balances
+}

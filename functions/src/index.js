@@ -22,6 +22,8 @@ import { wrapCallable } from './callable.js'
 import { ingestSmsHandler, errorToHttp, shouldLogError } from './sms/ingestSms.js'
 import { buildProcessResult } from './sms/processSms.js'
 import { DECISION_LOG_COLLECTION } from './sms/decision.js'
+import { decideSmsAction } from './sms/decideAction.js'
+import { resolveClientState, executeDecision } from './sms/executor.js'
 import { buildSafeUnexpectedErrorLog, writeSafeErrorLog } from './logging.js'
 import { confirmDealerRequestHandler } from './dealerRequests/confirmDealerRequest.js'
 import { rejectDealerRequestHandler } from './dealerRequests/rejectDealerRequest.js'
@@ -156,15 +158,17 @@ export const processSms = onDocumentCreated(
       configData = null // défaut sûr : shadow, activé
     }
 
+    const smsDoc = snap.data()
     const result = buildProcessResult(
       smsInboxId,
-      snap.data(),
+      smsDoc,
       configData,
       { serverTimestamp: FieldValue.serverTimestamp() },
     )
     if (result.skip) return
 
-    // Idempotence : decisionLog/{smsId} (= hash). create() ignore un rejeu du trigger.
+    // Idempotence : decisionLog/{smsId} (= hash). create() échoue si déjà traité →
+    // on n'exécute la décision qu'à la PREMIÈRE création (jamais deux fois).
     try {
       await db.doc(`${DECISION_LOG_COLLECTION}/${smsInboxId}`).create(result.record)
     } catch (err) {
@@ -174,6 +178,43 @@ export const processSms = onDocumentCreated(
           writeSafeErrorLog(write, buildSafeUnexpectedErrorLog({ action: 'processSms', error: err }))
         } catch { /* le logging ne doit jamais faire échouer le trigger */ }
       }
+      return // déjà traité (ou erreur loggée) → ne pas ré-exécuter
+    }
+
+    // SMS non reconnu → journalisé, rien à décider.
+    if (result.record.status !== 'parsed') return
+
+    // Résolution client (cross-réseau) + décision. Lecture seule → sûr même en shadow.
+    try {
+      const { parseResult } = result
+      const clientState = await resolveClientState(db, {
+        storeId: smsDoc.storeId,
+        counterpartyNumber: parseResult.counterpartyNumber,
+        network: parseResult.network,
+      })
+      const decision = decideSmsAction(parseResult, clientState)
+      const update = { decision, decidedAt: FieldValue.serverTimestamp() }
+
+      // Exécution UNIQUEMENT en mode live. En shadow : on journalise la décision
+      // proposée sans aucune écriture financière.
+      if (result.mode === 'live') {
+        const storeSnap = await db.doc(`stores/${smsDoc.storeId}`).get()
+        const storeName = storeSnap.exists ? (storeSnap.data().name ?? null) : null
+        const execution = await executeDecision(decision, {
+          db, FieldValue,
+          storeId: smsDoc.storeId,
+          storeName,
+          systemUid: configData?.systemActorUid,
+        })
+        update.execution = execution
+        update.applied = decision.action !== 'flag_review'
+      }
+
+      await db.doc(`${DECISION_LOG_COLLECTION}/${smsInboxId}`).set(update, { merge: true })
+    } catch (err) {
+      try {
+        writeSafeErrorLog(write, buildSafeUnexpectedErrorLog({ action: 'processSms.decide', error: err }))
+      } catch { /* le logging ne doit jamais faire échouer le trigger */ }
     }
   },
 )

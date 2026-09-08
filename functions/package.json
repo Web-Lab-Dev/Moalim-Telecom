@@ -8,7 +8,7 @@
     "node": "22"
   },
   "scripts": {
-    "test": "node validate.js && node validate-sms.js && node validate-parsers.js && node validate-decision.js"
+    "test": "node validate.js && node validate-sms.js && node validate-parsers.js && node validate-decision.js && node validate-financial-initial.js && node validate-executor.js"
   },
   "dependencies": {
     "firebase-admin": "^13.10.0",

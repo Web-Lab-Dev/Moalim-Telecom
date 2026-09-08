@@ -31,5 +31,5 @@ export function buildProcessResult(smsInboxId, smsDoc, configData, { serverTimes
     { mode, serverTimestamp },
   )
 
-  return { skip: false, mode, record }
+  return { skip: false, mode, record, parseResult }
 }
