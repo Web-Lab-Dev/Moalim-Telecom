@@ -69,7 +69,9 @@ export function resolveRestoreProject({ serviceAccount, envProjectId, execute })
   // Écriture réelle : cantonnée à un projet demo-* (jamais la production).
   // Le dry-run (lecture seule) reste autorisé quel que soit le projet.
   if (execute) {
-    assertFirebaseProject(projectId)
+    // `env: {}` : l'opt-in FIREBASE_ALLOW_PROJECT ne déverrouille pas une
+    // restauration destructive — même raisonnement que dans assertResetProject.
+    assertFirebaseProject(projectId, { env: {} })
   }
 
   return projectId

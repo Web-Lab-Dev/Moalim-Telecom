@@ -17,6 +17,7 @@ import {
   assertFirebaseProject,
   AssertFirebaseProjectError,
 } from '../../scripts/lib/assertFirebaseProject.mjs'
+import { resolveResetProject } from '../../scripts/lib/assertResetProject.mjs'
 
 // ── Constante : forme exacte attendue de la sortie ───────────────────────────
 const EXPECTED_KEYS = ['action', 'requestId', 'actorUid', 'actorStoreId', 'result', 'errorCode', 'errorType']
@@ -393,6 +394,55 @@ describe('TC-040 §GUARD assertFirebaseProject', () => {
     expect(assertFirebaseProject('demo-staging-v2')).toBe('demo-staging-v2')
   })
 
+  // ── Opt-in explicite ──────────────────────────────────────────────────────
+  // Le garde existe pour arrêter les ACCIDENTS, pas les décisions. Un projet
+  // non-demo reste refusé par défaut ; il n'est autorisé que si l'invocation le
+  // NOMME dans FIREBASE_ALLOW_PROJECT. Nommer le projet — plutôt qu'un booléen
+  // « autorise tout » — empêche qu'une variable oubliée dans un shell débloque
+  // un projet auquel on ne pensait pas.
+
+  it('[GUARD-05] projet non-demo NOMMÉ dans FIREBASE_ALLOW_PROJECT → accepté', () => {
+    expect(assertFirebaseProject('moalim-crm', { env: { FIREBASE_ALLOW_PROJECT: 'moalim-crm' } }))
+      .toBe('moalim-crm')
+  })
+
+  it('[GUARD-06] opt-in pour un AUTRE projet → toujours rejeté', () => {
+    let thrown
+    try {
+      assertFirebaseProject('moalim-crm', { env: { FIREBASE_ALLOW_PROJECT: 'un-autre-projet' } })
+    } catch (e) { thrown = e }
+    expect(thrown).toBeInstanceOf(AssertFirebaseProjectError)
+    expect(thrown.code).toBe('NON_DEMO_PROJECT')
+  })
+
+  it('[GUARD-07] opt-in vide ou blanc → sans effet', () => {
+    for (const valeur of ['', '   ', undefined]) {
+      let thrown
+      try { assertFirebaseProject('moalim-crm', { env: { FIREBASE_ALLOW_PROJECT: valeur } }) } catch (e) { thrown = e }
+      expect(thrown, `valeur ${JSON.stringify(valeur)}`).toBeInstanceOf(AssertFirebaseProjectError)
+    }
+  })
+
+  it('[GUARD-08] l\'opt-in ne débloque JAMAIS la production d\'un autre client', () => {
+    let thrown
+    try {
+      assertFirebaseProject('taofic-ajagbe', { env: { FIREBASE_ALLOW_PROJECT: 'taofic-ajagbe' } })
+    } catch (e) { thrown = e }
+    expect(thrown).toBeInstanceOf(AssertFirebaseProjectError)
+    expect(thrown.code).toBe('PRODUCTION_PROJECT_BLOCKED')
+  })
+
+  it('[GUARD-09] sans opt-in, le comportement historique est inchangé', () => {
+    let thrown
+    try { assertFirebaseProject('moalim-crm', { env: {} }) } catch (e) { thrown = e }
+    expect(thrown).toBeInstanceOf(AssertFirebaseProjectError)
+    expect(thrown.code).toBe('NON_DEMO_PROJECT')
+  })
+
+  it('[GUARD-10] un projet demo reste accepté sans aucun opt-in', () => {
+    expect(assertFirebaseProject('demo-akayis-test', { env: {} })).toBe('demo-akayis-test')
+  })
+
   it('[GUARD-03] taofic-ajagbe → rejeté PRODUCTION_PROJECT_BLOCKED', () => {
     let thrown
     try { assertFirebaseProject('taofic-ajagbe') } catch (e) { thrown = e }
@@ -450,5 +500,61 @@ describe('TC-040 §GUARD assertFirebaseProject', () => {
 
   it('[GUARD-11] demo-akayis-test avec espaces → normalisé et accepté', () => {
     expect(assertFirebaseProject('  demo-akayis-test  ')).toBe('demo-akayis-test')
+  })
+})
+
+// ── §OPTIN-ISOLATION : l'opt-in ne déverrouille pas les scripts destructifs ──
+//
+// FIREBASE_ALLOW_PROJECT autorise les opérations d'administration ordinaires sur
+// un projet réel nommé. Il ne doit JAMAIS suffire à déclencher une remise à zéro :
+// créer un compte et effacer la base ne peuvent pas partager la même clé.
+// resolveResetProject ne considère comme « production » que PRODUCTION_PROJECT_ID ;
+// tout autre projet réel retombe sur assertFirebaseProject, qui doit donc ignorer
+// l'opt-in sur ce chemin.
+
+describe('TC-040 §OPTIN-ISOLATION resolveResetProject', () => {
+  const avec = (env) => {
+    const sauvegarde = process.env.FIREBASE_ALLOW_PROJECT
+    if (env === undefined) delete process.env.FIREBASE_ALLOW_PROJECT
+    else process.env.FIREBASE_ALLOW_PROJECT = env
+    return () => {
+      if (sauvegarde === undefined) delete process.env.FIREBASE_ALLOW_PROJECT
+      else process.env.FIREBASE_ALLOW_PROJECT = sauvegarde
+    }
+  }
+
+  it('[OPTIN-01] --execute sur un projet réel opt-in → TOUJOURS bloqué', () => {
+    const restaurer = avec('moalim-crm')
+    try {
+      let thrown
+      try {
+        resolveResetProject({
+          serviceAccount: null, envProjectId: 'moalim-crm', execute: true,
+        })
+      } catch (e) { thrown = e }
+      expect(thrown).toBeInstanceOf(AssertFirebaseProjectError)
+      expect(thrown.code).toBe('NON_DEMO_PROJECT')
+    } finally { restaurer() }
+  })
+
+  it('[OPTIN-02] le dry-run reste autorisé partout (diagnostic, lecture seule)', () => {
+    const restaurer = avec(undefined)
+    try {
+      const r = resolveResetProject({
+        serviceAccount: null, envProjectId: 'moalim-crm', execute: false,
+      })
+      expect(r.projectId).toBe('moalim-crm')
+    } finally { restaurer() }
+  })
+
+  it('[OPTIN-03] --execute sur un projet demo reste autorisé', () => {
+    const restaurer = avec(undefined)
+    try {
+      const r = resolveResetProject({
+        serviceAccount: null, envProjectId: 'demo-akayis-test', execute: true,
+      })
+      expect(r.projectId).toBe('demo-akayis-test')
+      expect(r.isProduction).toBe(false)
+    } finally { restaurer() }
   })
 })

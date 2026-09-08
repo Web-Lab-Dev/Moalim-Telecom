@@ -116,8 +116,12 @@ export function resolveResetProject({
   }
 
   // Écriture réelle hors production : cantonnée à un projet demo-*.
-  // L'opt-in production ne s'applique à aucun autre projet réel.
-  assertFirebaseProject(projectId)
+  // `env: {}` NEUTRALISE volontairement l'opt-in FIREBASE_ALLOW_PROJECT ici.
+  // Cet opt-in sert aux opérations d'administration ordinaires ; une remise à
+  // zéro destructive ne doit jamais être déverrouillée par la même variable que
+  // la création d'un compte. Le seul chemin reste le triple verrou dédié
+  // (--allow-production + AKAYIS_ALLOW_PRODUCTION_RESET + confirmation saisie).
+  assertFirebaseProject(projectId, { env: {} })
 
   return { projectId, isProduction: false }
 }
