@@ -19,6 +19,11 @@ import { generateProfileRulesBlock } from '../../scripts/lib/generateRulesBlock.
 import { generateDealerProfileFile } from '../../scripts/lib/generateDealerProfile.mjs'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
+
+// Les artefacts generes (regles Firestore, config functions) doivent correspondre
+// au client REELLEMENT configure, pas a un client fige dans le test : sinon ils
+// cassent a chaque nouveau client, ou pire, laissent passer une derive silencieuse.
+const CLIENT_CONFIGURE = resolveProfile(import.meta.env.VITE_CLIENT_ID)
 const rulesPath = resolve(__dirname, '../../firestore.rules')
 const dealerProfilePath = resolve(__dirname, '../../functions/src/config/dealerProfile.js')
 
@@ -42,9 +47,9 @@ describe('TC-084 — Génération des règles depuis le profil (axe dealer)', ()
     expect(() => generateProfileRulesBlock({ dealer: { networks: [] } })).toThrow(/liste non vide/)
   })
 
-  it('ANTI-DÉRIVE : firestore.rules contient le bloc généré pour TAOFIC', () => {
+  it(`ANTI-DÉRIVE : firestore.rules == bloc généré pour le client configuré (${CLIENT_CONFIGURE.id})`, () => {
     const rules = readFileSync(rulesPath, 'utf8').replace(/\r\n/g, '\n')
-    const block = generateProfileRulesBlock(resolveProfile('taofic_ajagbe'))
+    const block = generateProfileRulesBlock(CLIENT_CONFIGURE)
     expect(rules).toContain(block)
   })
 })
@@ -64,9 +69,9 @@ describe('TC-084b — Génération du config functions (dealerProfile) depuis le
     expect(() => generateDealerProfileFile({ dealer: { networks: [] } })).toThrow(/liste non vide/)
   })
 
-  it('ANTI-DÉRIVE : functions/src/config/dealerProfile.js == généré pour TAOFIC', () => {
+  it(`ANTI-DÉRIVE : dealerProfile.js == généré pour le client configuré (${CLIENT_CONFIGURE.id})`, () => {
     const committed = readFileSync(dealerProfilePath, 'utf8').replace(/\r\n/g, '\n')
-    const generated = generateDealerProfileFile(resolveProfile('taofic_ajagbe'))
+    const generated = generateDealerProfileFile(CLIENT_CONFIGURE)
     expect(committed).toBe(generated)
   })
 })

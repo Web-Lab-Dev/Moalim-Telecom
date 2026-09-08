@@ -6,6 +6,14 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { DEALER_NETWORKS } from '../../src/constants/dealerConstants.js'
+
+// Inventaire par réseau attendu : une entrée par réseau du profil actif, les
+// réseaux sans solde à zéro. Construit depuis le profil pour rester valable
+// chez un client mono-réseau comme multi-réseaux.
+const byNetworkAttendu = (soldes = {}) => Object.fromEntries(
+  DEALER_NETWORKS.map(r => [r, soldes[r] ?? { stock: 0, liquidite: 0 }]),
+)
 
 // ---------------------------------------------------------------------------
 // Mocks hoistés
@@ -337,7 +345,7 @@ describe('TC-078-IM — listDealerInventoryMovements', () => {
     const res = await listDealerInventoryMovements()
     expect(res).toEqual({
       dealerUid: null, dealerName: null, balance: { stock: 0, liquidite: 0 },
-      byNetwork: { Orange: { stock: 0, liquidite: 0 } }, totalLiquidite: 0,
+      byNetwork: byNetworkAttendu(), totalLiquidite: 0,
       movements: [], lastDoc: null, hasMore: false, multipleActiveDealers: false,
     })
   })
@@ -354,8 +362,8 @@ describe('TC-078-IM — listDealerInventoryMovements', () => {
     expect(res.multipleActiveDealers).toBe(true)
     expect(res.dealerUid).toBe('d1')
     expect(res.balance).toEqual({ stock: 100, liquidite: 50 })
-    // Inventaire par réseau (profil mono → Orange) + liquidité globale.
-    expect(res.byNetwork).toEqual({ Orange: { stock: 100, liquidite: 50 } })
+    // Inventaire par réseau (dérivé du profil) + liquidité globale.
+    expect(res.byNetwork).toEqual(byNetworkAttendu({ Orange: { stock: 100, liquidite: 50 } }))
     expect(res.totalLiquidite).toBe(50)
   })
 

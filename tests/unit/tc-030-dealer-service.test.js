@@ -3,6 +3,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { DEALER_NETWORKS } from '../../src/constants/dealerConstants.js'
 
 // ---------------------------------------------------------------------------
 // Mocks hoistés
@@ -351,13 +352,30 @@ describe('TC-030-CREATE — Création réussie', () => {
     expect(mocks.addDoc.mock.calls[0][1].network).toBe('Orange')
   })
 
+  // 'Wave' n'appartient à AUCUN profil client : le test porte donc sur la RÈGLE
+  // (rejet d'un réseau hors profil) et non sur la configuration du client déployé.
+  // Viser un réseau réel comme 'Moov' rendait ce test dépendant du profil : il
+  // passait en mono-réseau et échouait dès qu'un client activait ce réseau.
   it('[CREATE-09] réseau hors profil → rejeté (Réseau invalide), aucune écriture', async () => {
+    expect(DEALER_NETWORKS).not.toContain('Wave')
     await expect(createDealerRequest({
       currentUser: DEALER_USER, userProfile: DEALER_PROFILE,
       targetStoreId: 'store-alpha', requestType: 'stock_add', amount: 5000,
-      network: 'Moov', // ∉ DEALER_NETWORKS en mono
+      network: 'Wave',
     })).rejects.toThrow('Réseau invalide')
     expect(mocks.addDoc).not.toHaveBeenCalled()
+  })
+
+  it('[CREATE-09b] chaque réseau du profil est accepté', async () => {
+    for (const reseau of DEALER_NETWORKS) {
+      mocks.addDoc.mockClear()
+      await createDealerRequest({
+        currentUser: DEALER_USER, userProfile: DEALER_PROFILE,
+        targetStoreId: 'store-alpha', requestType: 'stock_add', amount: 5000,
+        network: reseau,
+      })
+      expect(mocks.addDoc.mock.calls[0][1].network).toBe(reseau)
+    }
   })
 
   it('[CREATE-02] serverTimestamp appelé deux fois', async () => {

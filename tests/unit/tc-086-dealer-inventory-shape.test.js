@@ -11,6 +11,7 @@
 
 import { describe, it, expect } from 'vitest'
 import { shapeDealerInventory, emptyDealerInventory } from '../../src/utils/dealerInventory.js'
+import { DEALER_NETWORKS } from '../../src/constants/dealerConstants.js'
 
 describe('TC-086 — shapeDealerInventory', () => {
   it('mono-réseau : stock/liquidite = réseau unique (rétro-compat vue Orange)', () => {
@@ -67,9 +68,17 @@ describe('TC-086 — shapeDealerInventory', () => {
     })
   })
 
-  it('défaut = DEALER_NETWORKS du profil (mono TAOFIC → Orange)', () => {
-    const r = shapeDealerInventory({ balances: { Orange: { stock: 7, liquidite: 3 } } })
-    expect(r.byNetwork).toEqual({ Orange: { stock: 7, liquidite: 3 } })
+  // Sans second argument, la fonction retombe sur DEALER_NETWORKS du profil actif.
+  // L'attendu est construit depuis ce même profil : le test vaut pour un client
+  // mono-réseau comme multi-réseaux.
+  it('défaut = DEALER_NETWORKS du profil actif', () => {
+    const primaire = DEALER_NETWORKS[0]
+    const r = shapeDealerInventory({ balances: { [primaire]: { stock: 7, liquidite: 3 } } })
+    expect(Object.keys(r.byNetwork)).toEqual(DEALER_NETWORKS)
+    expect(r.byNetwork[primaire]).toEqual({ stock: 7, liquidite: 3 })
+    for (const autre of DEALER_NETWORKS.slice(1)) {
+      expect(r.byNetwork[autre]).toEqual({ stock: 0, liquidite: 0 })
+    }
     expect(r.stock).toBe(7)
     expect(r.totalLiquidite).toBe(3)
   })

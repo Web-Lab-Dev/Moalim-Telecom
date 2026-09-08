@@ -8,6 +8,10 @@
  */
 
 import { describe, it, expect, vi, afterEach } from 'vitest'
+import { resolveProfile } from '../../config/clients/index.js'
+
+const TAOFIC = resolveProfile('taofic_ajagbe')
+const MOALIM = resolveProfile('moalim')
 
 afterEach(() => {
   vi.resetModules()
@@ -22,12 +26,20 @@ async function loadBrandingWith(profile) {
 }
 
 describe('TC-092 — branding dérivé du profil', () => {
-  it('caractérisation TAOFIC (profil réel) → AKAYIS / AKAYIS CRM / green', async () => {
-    vi.resetModules()
-    const b = await import('../../src/constants/branding.js')
+  // Profil TAOFIC RÉSOLU explicitement, et non lu depuis VITE_CLIENT_ID : la marque
+  // historique reste verrouillée même quand un autre client est déployé.
+  it('profil TAOFIC → AKAYIS / AKAYIS CRM / green', async () => {
+    const b = await loadBrandingWith(TAOFIC)
     expect(b.APP_NAME).toBe('AKAYIS')
     expect(b.APP_FULL_NAME).toBe('AKAYIS CRM')
     expect(b.BRAND_THEME).toBe('green')
+  })
+
+  it('profil MOALIM → MOALIM / Moalim Telecom / blue', async () => {
+    const b = await loadBrandingWith(MOALIM)
+    expect(b.APP_NAME).toBe('MOALIM')
+    expect(b.APP_FULL_NAME).toBe('Moalim Telecom')
+    expect(b.BRAND_THEME).toBe('blue')
   })
 
   it('reflète le branding d’un autre client', async () => {
