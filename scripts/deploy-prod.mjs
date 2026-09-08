@@ -2,8 +2,19 @@
 /**
  * deploy-prod.mjs — déploiement production avec les garde-fous du dépôt.
  * ─────────────────────────────────────────────────────────────────────────────
- *   npm run deploy:prod                       # règles + index + functions
- *   npm run deploy:prod -- --only functions:ingestSms
+ *   npm run deploy:prod                                    # tout : règles + index + functions
+ *   node scripts/deploy-prod.mjs --only functions:ingestSms # cible restreinte
+ *
+ * ⚠ Pour une cible restreinte, appeler ce script DIRECTEMENT et non via npm.
+ * npm intercepte les options en --xxx avant de nous les transmettre, même après
+ * `--` : `--only` heurte sa propre option (null|prod|production) et devient
+ * « invalid config », tout autre nom devient « Unknown cli config ». Dans les
+ * deux cas l'argument n'arrive jamais ici et le script deploie la cible par
+ * DEFAUT — un deploiement plus large que voulu, avec pour seul indice un
+ * avertissement npm noye dans la sortie. D'ou le rappel systematique de la
+ * cible reelle affiche ci-dessous avant tout lancement.
+ *
+ * --target est accepte comme alias de --only pour les appels directs.
  *
  * Rôle unique : poser FUNCTIONS_DISCOVERY_TIMEOUT avant de passer la main au CLI
  * Firebase. Ce script n'ajoute AUCUNE logique de déploiement — les vérifications
@@ -32,10 +43,17 @@ const ARGS_PAR_DEFAUT = [
 
 // Les arguments passés après `--` remplacent entièrement les valeurs par défaut,
 // pour permettre un déploiement ciblé sans perdre le réglage du timeout.
-const argsUtilisateur = process.argv.slice(2)
+const argsUtilisateur = process.argv.slice(2).map((a) => (a === '--target' ? '--only' : a))
 const args = argsUtilisateur.length > 0
   ? ['deploy', '--project', 'production', ...argsUtilisateur]
   : ARGS_PAR_DEFAUT
+
+// Filet : npm a mange le --only et rien n'est arrive jusqu'ici alors que
+// l'appelant croyait cibler. On ne peut pas le detecter apres coup — d'ou le
+// rappel systematique de la cible reelle avant de lancer quoi que ce soit.
+if (argsUtilisateur.length === 0) {
+  console.log('[deploy:prod] cible par defaut (aucun --target fourni)')
+}
 
 const env = { ...process.env }
 // Ne pas écraser une valeur choisie explicitement par l'appelant.
