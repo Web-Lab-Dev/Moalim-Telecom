@@ -18,6 +18,7 @@
  */
 
 import { describe, it, expect } from 'vitest'
+import { DEALER_NETWORKS } from '../../functions/src/config/dealerProfile.js'
 import { DealerRequestError, HTTP_CODES } from '../../functions/src/errors.js'
 import {
   validateAuthUid,
@@ -276,11 +277,21 @@ describe('TC-034-VRD — validateRequestData', () => {
     )).toThrow(expect.objectContaining({ code: 'INVALID_REQUEST_DATA' }))
   })
 
-  it('[VRD-07] réseau non-Orange → INVALID_REQUEST_DATA', () => {
+  // 'Wave' n'appartient à AUCUN profil client. Viser un réseau réel comme 'Moov'
+  // rendait ce test dépendant du profil committé : il passait en mono-réseau et
+  // cessait de rejeter dès qu'un client activait ce réseau.
+  it('[VRD-07] réseau hors profil → INVALID_REQUEST_DATA', () => {
+    expect(DEALER_NETWORKS).not.toContain('Wave')
     expect(() => validateRequestData(
-      { ...VALID_REQ_DATA, network: 'Moov' },
+      { ...VALID_REQ_DATA, network: 'Wave' },
       'store-A'
     )).toThrow(expect.objectContaining({ code: 'INVALID_REQUEST_DATA' }))
+  })
+
+  it('[VRD-07b] chaque réseau du profil committé est accepté', () => {
+    for (const reseau of DEALER_NETWORKS) {
+      expect(() => validateRequestData({ ...VALID_REQ_DATA, network: reseau }, 'store-A')).not.toThrow()
+    }
   })
 
   it('[VRD-08] amount = 0 → INVALID_REQUEST_DATA', () => {
