@@ -8,4 +8,4 @@
  * l'historique. Le déploiement régénère ce fichier depuis le profil du client déployé.
  * Les handlers acceptent aussi `dealerNetworks` en injection (tests multi-réseaux).
  */
-export const DEALER_NETWORKS = ['Orange']
+export const DEALER_NETWORKS = ['Orange', 'Moov', 'Telecel', 'Coris', 'Sank']
