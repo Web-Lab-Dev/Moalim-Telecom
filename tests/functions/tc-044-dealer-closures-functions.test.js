@@ -24,6 +24,15 @@ import { createDealerClosureHandler }  from '../../functions/src/closures/create
 import { confirmDealerClosureHandler } from '../../functions/src/closures/confirmDealerClosure.js'
 import { rejectDealerClosureHandler }  from '../../functions/src/closures/rejectDealerClosure.js'
 
+// Profil dealer MONO-réseau injecté explicitement. Ces tests caractérisent la
+// logique des handlers (auth, montants, soldes, audit) — le réseau y est
+// incident. Ils s'appuyaient sur le DEALER_NETWORKS committé, qui valait
+// ['Orange'] : la régénération pour Moalim les a donc mis au rouge sur
+// « Réseau requis (profil multi-réseaux) ». L'injection rend l'intention
+// explicite et le test indépendant du client déployé. Le comportement
+// multi-réseaux est couvert par les sections §MN dédiées.
+const MONO_NETWORKS = ['Orange']
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Setup
 // ─────────────────────────────────────────────────────────────────────────────
@@ -144,7 +153,7 @@ describe('TC-044-CC — createDealerClosureHandler', () => {
 
     const result = await createDealerClosureHandler(
       makeRequest(DEALER_UID, baseCreatePayload()),
-      { db, FieldValue }
+      { db, FieldValue, dealerNetworks: MONO_NETWORKS }
     )
 
     expect(result.success).toBe(true)
@@ -181,7 +190,7 @@ describe('TC-044-CC — createDealerClosureHandler', () => {
 
     const result = await createDealerClosureHandler(
       makeRequest(DEALER_UID, baseCreatePayload({ declaredStockBalance: 35000, reason: 'Erreur de caisse.' })),
-      { db, FieldValue }
+      { db, FieldValue, dealerNetworks: MONO_NETWORKS }
     )
 
     expect(result.stockDifference).toBe(-5000)
@@ -198,7 +207,7 @@ describe('TC-044-CC — createDealerClosureHandler', () => {
     await expect(
       createDealerClosureHandler(
         makeRequest(DEALER_UID, baseCreatePayload({ declaredStockBalance: 35000, reason: '' })),
-        { db, FieldValue }
+        { db, FieldValue, dealerNetworks: MONO_NETWORKS }
       )
     ).rejects.toMatchObject({ code: 'REASON_REQUIRED' })
   })
@@ -211,7 +220,7 @@ describe('TC-044-CC — createDealerClosureHandler', () => {
     await expect(
       createDealerClosureHandler(
         makeRequest(DEALER_UID, baseCreatePayload({ declaredStockBalance: -100 })),
-        { db, FieldValue }
+        { db, FieldValue, dealerNetworks: MONO_NETWORKS }
       )
     ).rejects.toMatchObject({ code: 'INVALID_CLOSURE_DATA' })
   })
@@ -224,7 +233,7 @@ describe('TC-044-CC — createDealerClosureHandler', () => {
     await expect(
       createDealerClosureHandler(
         makeRequest(DEALER_UID, baseCreatePayload({ declaredStockBalance: 100.5 })),
-        { db, FieldValue }
+        { db, FieldValue, dealerNetworks: MONO_NETWORKS }
       )
     ).rejects.toMatchObject({ code: 'INVALID_CLOSURE_DATA' })
   })
@@ -237,7 +246,7 @@ describe('TC-044-CC — createDealerClosureHandler', () => {
     await expect(
       createDealerClosureHandler(
         makeRequest(DEALER_UID, baseCreatePayload({ declaredStockBalance: '40000' })),
-        { db, FieldValue }
+        { db, FieldValue, dealerNetworks: MONO_NETWORKS }
       )
     ).rejects.toMatchObject({ code: 'INVALID_CLOSURE_DATA' })
   })
@@ -250,7 +259,7 @@ describe('TC-044-CC — createDealerClosureHandler', () => {
     await expect(
       createDealerClosureHandler(
         makeRequest(DEALER_UID, baseCreatePayload({ businessDate: '2099-12-31' })),
-        { db, FieldValue }
+        { db, FieldValue, dealerNetworks: MONO_NETWORKS }
       )
     ).rejects.toMatchObject({ code: 'INVALID_CLOSURE_DATA' })
   })
@@ -262,7 +271,7 @@ describe('TC-044-CC — createDealerClosureHandler', () => {
     await expect(
       createDealerClosureHandler(
         makeRequest(DEALER_UID, baseCreatePayload()),
-        { db, FieldValue }
+        { db, FieldValue, dealerNetworks: MONO_NETWORKS }
       )
     ).rejects.toMatchObject({ code: 'STORE_NOT_FOUND' })
   })
@@ -275,7 +284,7 @@ describe('TC-044-CC — createDealerClosureHandler', () => {
     await expect(
       createDealerClosureHandler(
         makeRequest(DEALER_UID, baseCreatePayload()),
-        { db, FieldValue }
+        { db, FieldValue, dealerNetworks: MONO_NETWORKS }
       )
     ).rejects.toMatchObject({ code: 'STORE_INACTIVE' })
   })
@@ -288,7 +297,7 @@ describe('TC-044-CC — createDealerClosureHandler', () => {
     await expect(
       createDealerClosureHandler(
         makeRequest(DEALER_UID, baseCreatePayload()),
-        { db, FieldValue }
+        { db, FieldValue, dealerNetworks: MONO_NETWORKS }
       )
     ).rejects.toMatchObject({ code: 'PROFILE_INACTIVE' })
   })
@@ -301,7 +310,7 @@ describe('TC-044-CC — createDealerClosureHandler', () => {
     await expect(
       createDealerClosureHandler(
         makeRequest(STORE_ADMIN_UID, baseCreatePayload()),
-        { db, FieldValue }
+        { db, FieldValue, dealerNetworks: MONO_NETWORKS }
       )
     ).rejects.toMatchObject({ code: 'ROLE_FORBIDDEN' })
   })
@@ -311,7 +320,7 @@ describe('TC-044-CC — createDealerClosureHandler', () => {
     await expect(
       createDealerClosureHandler(
         makeRequest(DEALER_UID, { ...baseCreatePayload(), status: 'confirmed' }),
-        { db, FieldValue }
+        { db, FieldValue, dealerNetworks: MONO_NETWORKS }
       )
     ).rejects.toMatchObject({ code: 'INVALID_REQUEST_ID' })
   })
@@ -321,7 +330,7 @@ describe('TC-044-CC — createDealerClosureHandler', () => {
     await expect(
       createDealerClosureHandler(
         makeRequest(DEALER_UID, { ...baseCreatePayload(), recordedStockBalance: 99999 }),
-        { db, FieldValue }
+        { db, FieldValue, dealerNetworks: MONO_NETWORKS }
       )
     ).rejects.toMatchObject({ code: 'INVALID_REQUEST_ID' })
   })
@@ -333,7 +342,7 @@ describe('TC-044-CC — createDealerClosureHandler', () => {
 
     await createDealerClosureHandler(
       makeRequest(DEALER_UID, baseCreatePayload({ declaredStockBalance: 35000, reason: 'Test solde.' })),
-      { db, FieldValue }
+      { db, FieldValue, dealerNetworks: MONO_NETWORKS }
     )
 
     // Solde Orange inchangé
@@ -348,8 +357,8 @@ describe('TC-044-CC — createDealerClosureHandler', () => {
     await seedBalance()
 
     const payload = baseCreatePayload()
-    const r1 = await createDealerClosureHandler(makeRequest(DEALER_UID, payload), { db, FieldValue })
-    const r2 = await createDealerClosureHandler(makeRequest(DEALER_UID, payload), { db, FieldValue })
+    const r1 = await createDealerClosureHandler(makeRequest(DEALER_UID, payload), { db, FieldValue, dealerNetworks: MONO_NETWORKS })
+    const r2 = await createDealerClosureHandler(makeRequest(DEALER_UID, payload), { db, FieldValue, dealerNetworks: MONO_NETWORKS })
 
     expect(r1.success).toBe(true)
     expect(r2.success).toBe(true)
@@ -374,14 +383,14 @@ describe('TC-044-CC — createDealerClosureHandler', () => {
     // Première création
     await createDealerClosureHandler(
       makeRequest(DEALER_UID, baseCreatePayload()),
-      { db, FieldValue }
+      { db, FieldValue, dealerNetworks: MONO_NETWORKS }
     )
 
     // Deuxième création avec stock différent
     await expect(
       createDealerClosureHandler(
         makeRequest(DEALER_UID, baseCreatePayload({ declaredStockBalance: 39000, reason: 'Motif différent.' })),
-        { db, FieldValue }
+        { db, FieldValue, dealerNetworks: MONO_NETWORKS }
       )
     ).rejects.toMatchObject({ code: 'CLOSURE_ALREADY_EXISTS' })
 
@@ -429,7 +438,7 @@ describe('TC-044-CF — confirmDealerClosureHandler', () => {
 
     const result = await confirmDealerClosureHandler(
       makeRequest(STORE_ADMIN_UID, { closureId: 'closure-044-cf' }),
-      { db, FieldValue }
+      { db, FieldValue, dealerNetworks: MONO_NETWORKS }
     )
 
     expect(result.success).toBe(true)
@@ -457,7 +466,7 @@ describe('TC-044-CF — confirmDealerClosureHandler', () => {
     await expect(
       confirmDealerClosureHandler(
         makeRequest(OTHER_ADMIN_UID, { closureId: 'closure-044-cf' }),
-        { db, FieldValue }
+        { db, FieldValue, dealerNetworks: MONO_NETWORKS }
       )
     ).rejects.toMatchObject({ code: 'CLOSURE_STORE_MISMATCH' })
   })
@@ -468,7 +477,7 @@ describe('TC-044-CF — confirmDealerClosureHandler', () => {
     await expect(
       confirmDealerClosureHandler(
         makeRequest(STORE_ADMIN_UID, { closureId: 'inexistant' }),
-        { db, FieldValue }
+        { db, FieldValue, dealerNetworks: MONO_NETWORKS }
       )
     ).rejects.toMatchObject({ code: 'CLOSURE_NOT_FOUND' })
   })
@@ -480,7 +489,7 @@ describe('TC-044-CF — confirmDealerClosureHandler', () => {
     await expect(
       confirmDealerClosureHandler(
         makeRequest(STORE_ADMIN_UID, { closureId: 'closure-cf-already' }),
-        { db, FieldValue }
+        { db, FieldValue, dealerNetworks: MONO_NETWORKS }
       )
     ).rejects.toMatchObject({ code: 'CLOSURE_NOT_PENDING' })
   })
@@ -492,7 +501,7 @@ describe('TC-044-CF — confirmDealerClosureHandler', () => {
     await expect(
       confirmDealerClosureHandler(
         makeRequest(DEALER_UID, { closureId: 'closure-044-cf' }),
-        { db, FieldValue }
+        { db, FieldValue, dealerNetworks: MONO_NETWORKS }
       )
     ).rejects.toMatchObject({ code: 'ROLE_FORBIDDEN' })
   })
@@ -526,7 +535,7 @@ describe('TC-044-RJ — rejectDealerClosureHandler', () => {
 
     const result = await rejectDealerClosureHandler(
       makeRequest(STORE_ADMIN_UID, { closureId: 'closure-044-rj', rejectionReason: 'Motif de rejet valide.' }),
-      { db, FieldValue }
+      { db, FieldValue, dealerNetworks: MONO_NETWORKS }
     )
 
     expect(result.success).toBe(true)
@@ -553,7 +562,7 @@ describe('TC-044-RJ — rejectDealerClosureHandler', () => {
     await expect(
       rejectDealerClosureHandler(
         makeRequest(STORE_ADMIN_UID, { closureId: 'closure-044-rj', rejectionReason: 'ab' }),
-        { db, FieldValue }
+        { db, FieldValue, dealerNetworks: MONO_NETWORKS }
       )
     ).rejects.toMatchObject({ code: 'INVALID_REJECTION_REASON' })
   })
@@ -565,7 +574,7 @@ describe('TC-044-RJ — rejectDealerClosureHandler', () => {
     await expect(
       rejectDealerClosureHandler(
         makeRequest(OTHER_ADMIN_UID, { closureId: 'closure-044-rj', rejectionReason: 'Boutique incorrecte.' }),
-        { db, FieldValue }
+        { db, FieldValue, dealerNetworks: MONO_NETWORKS }
       )
     ).rejects.toMatchObject({ code: 'CLOSURE_STORE_MISMATCH' })
   })
@@ -577,7 +586,7 @@ describe('TC-044-RJ — rejectDealerClosureHandler', () => {
     await expect(
       rejectDealerClosureHandler(
         makeRequest(STORE_ADMIN_UID, { closureId: 'closure-rj-already', rejectionReason: 'Déjà rejetée.' }),
-        { db, FieldValue }
+        { db, FieldValue, dealerNetworks: MONO_NETWORKS }
       )
     ).rejects.toMatchObject({ code: 'CLOSURE_NOT_PENDING' })
   })
@@ -596,8 +605,8 @@ describe('TC-044-CON — Concurrence réelle', () => {
 
     const payload = baseCreatePayload()
     const [r1, r2] = await Promise.allSettled([
-      createDealerClosureHandler(makeRequest(DEALER_UID, payload), { db, FieldValue }),
-      createDealerClosureHandler(makeRequest(DEALER_UID, payload), { db, FieldValue }),
+      createDealerClosureHandler(makeRequest(DEALER_UID, payload), { db, FieldValue, dealerNetworks: MONO_NETWORKS }),
+      createDealerClosureHandler(makeRequest(DEALER_UID, payload), { db, FieldValue, dealerNetworks: MONO_NETWORKS }),
     ])
 
     // Les deux doivent réussir (idempotence)
@@ -625,11 +634,11 @@ describe('TC-044-CON — Concurrence réelle', () => {
     const [r1, r2] = await Promise.allSettled([
       createDealerClosureHandler(
         makeRequest(DEALER_UID, baseCreatePayload({ declaredStockBalance: 40000 })),
-        { db, FieldValue }
+        { db, FieldValue, dealerNetworks: MONO_NETWORKS }
       ),
       createDealerClosureHandler(
         makeRequest(DEALER_UID, baseCreatePayload({ declaredStockBalance: 30000, reason: 'Autre montant.' })),
-        { db, FieldValue }
+        { db, FieldValue, dealerNetworks: MONO_NETWORKS }
       ),
     ])
 
@@ -662,8 +671,8 @@ describe('TC-044-CON — Concurrence réelle', () => {
     })
 
     const [r1, r2] = await Promise.allSettled([
-      confirmDealerClosureHandler(makeRequest(STORE_ADMIN_UID, { closureId: 'closure-con-03' }), { db, FieldValue }),
-      confirmDealerClosureHandler(makeRequest(STORE_ADMIN_UID, { closureId: 'closure-con-03' }), { db, FieldValue }),
+      confirmDealerClosureHandler(makeRequest(STORE_ADMIN_UID, { closureId: 'closure-con-03' }), { db, FieldValue, dealerNetworks: MONO_NETWORKS }),
+      confirmDealerClosureHandler(makeRequest(STORE_ADMIN_UID, { closureId: 'closure-con-03' }), { db, FieldValue, dealerNetworks: MONO_NETWORKS }),
     ])
 
     const succeeded = [r1, r2].filter(r => r.status === 'fulfilled')
@@ -698,8 +707,8 @@ describe('TC-044-CON — Concurrence réelle', () => {
     })
 
     const [r1, r2] = await Promise.allSettled([
-      confirmDealerClosureHandler(makeRequest(STORE_ADMIN_UID, { closureId: 'closure-con-04' }), { db, FieldValue }),
-      rejectDealerClosureHandler( makeRequest(STORE_ADMIN_UID, { closureId: 'closure-con-04', rejectionReason: 'Test concurrence.' }), { db, FieldValue }),
+      confirmDealerClosureHandler(makeRequest(STORE_ADMIN_UID, { closureId: 'closure-con-04' }), { db, FieldValue, dealerNetworks: MONO_NETWORKS }),
+      rejectDealerClosureHandler( makeRequest(STORE_ADMIN_UID, { closureId: 'closure-con-04', rejectionReason: 'Test concurrence.' }), { db, FieldValue, dealerNetworks: MONO_NETWORKS }),
     ])
 
     // Une transition réussit
@@ -735,8 +744,8 @@ describe('TC-044-CON — Concurrence réelle', () => {
     })
 
     const [r1, r2] = await Promise.allSettled([
-      rejectDealerClosureHandler(makeRequest(STORE_ADMIN_UID, { closureId: 'closure-con-05', rejectionReason: 'Rejet concurrent 1.' }), { db, FieldValue }),
-      rejectDealerClosureHandler(makeRequest(STORE_ADMIN_UID, { closureId: 'closure-con-05', rejectionReason: 'Rejet concurrent 2.' }), { db, FieldValue }),
+      rejectDealerClosureHandler(makeRequest(STORE_ADMIN_UID, { closureId: 'closure-con-05', rejectionReason: 'Rejet concurrent 1.' }), { db, FieldValue, dealerNetworks: MONO_NETWORKS }),
+      rejectDealerClosureHandler(makeRequest(STORE_ADMIN_UID, { closureId: 'closure-con-05', rejectionReason: 'Rejet concurrent 2.' }), { db, FieldValue, dealerNetworks: MONO_NETWORKS }),
     ])
 
     const succeeded = [r1, r2].filter(r => r.status === 'fulfilled')
@@ -795,7 +804,7 @@ describe('TC-044-MN — clôture dealer multi-réseaux', () => {
     await expect(
       createDealerClosureHandler(
         makeRequest(DEALER_UID, baseCreatePayload({ network: 'Moov', declaredStockBalance: 15000, declaredLiquidityBalance: 8000 })),
-        { db, FieldValue } // dealerNetworks par défaut = ['Orange']
+        { db, FieldValue, dealerNetworks: MONO_NETWORKS } // dealerNetworks par défaut = ['Orange']
       )
     ).rejects.toMatchObject({ code: 'INVALID_CLOSURE_DATA' })
   })

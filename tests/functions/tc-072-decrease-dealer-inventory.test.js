@@ -15,6 +15,15 @@ import { initializeApp, getApps, deleteApp } from 'firebase-admin/app'
 import { getFirestore, FieldValue } from 'firebase-admin/firestore'
 import { decreaseDealerInventoryHandler } from '../../functions/src/storeTransfers/decreaseDealerInventory.js'
 
+// Profil dealer MONO-réseau injecté explicitement. Ces tests caractérisent la
+// logique des handlers (auth, montants, soldes, audit) — le réseau y est
+// incident. Ils s'appuyaient sur le DEALER_NETWORKS committé, qui valait
+// ['Orange'] : la régénération pour Moalim les a donc mis au rouge sur
+// « Réseau requis (profil multi-réseaux) ». L'injection rend l'intention
+// explicite et le test indépendant du client déployé. Le comportement
+// multi-réseaux est couvert par les sections §MN dédiées.
+const MONO_NETWORKS = ['Orange']
+
 let adminApp
 let db
 
@@ -57,7 +66,7 @@ describe('TC-072 — decreaseDealerInventory', () => {
     await seedDealerBalance(DEALER_UID, { stock: 20000, liquidite: 5000 })
 
     const res = await decreaseDealerInventoryHandler(
-      makeRequest(DEALER_UID, { resource: 'stock', amount: 5000 }), { db, FieldValue },
+      makeRequest(DEALER_UID, { resource: 'stock', amount: 5000 }), { db, FieldValue, dealerNetworks: MONO_NETWORKS },
     )
     expect(res.success).toBe(true)
     expect(res.previousBalance).toBe(20000)
@@ -77,7 +86,7 @@ describe('TC-072 — decreaseDealerInventory', () => {
     await seedUser(DEALER_UID, DEALER_PROFILE)
     await seedDealerBalance(DEALER_UID, { stock: 20000, liquidite: 8000 })
     const res = await decreaseDealerInventoryHandler(
-      makeRequest(DEALER_UID, { resource: 'liquidite', amount: 3000 }), { db, FieldValue },
+      makeRequest(DEALER_UID, { resource: 'liquidite', amount: 3000 }), { db, FieldValue, dealerNetworks: MONO_NETWORKS },
     )
     expect(res.newBalance).toBe(5000)
     const bal = (await db.doc(`dealerBalances/${DEALER_UID}`).get()).data()
@@ -89,7 +98,7 @@ describe('TC-072 — decreaseDealerInventory', () => {
     await seedUser(DEALER_UID, DEALER_PROFILE)
     await seedDealerBalance(DEALER_UID, { stock: 4000, liquidite: 0 })
     await expectError(
-      decreaseDealerInventoryHandler(makeRequest(DEALER_UID, { resource: 'stock', amount: 5000 }), { db, FieldValue }),
+      decreaseDealerInventoryHandler(makeRequest(DEALER_UID, { resource: 'stock', amount: 5000 }), { db, FieldValue, dealerNetworks: MONO_NETWORKS }),
       'INSUFFICIENT_DEALER_BALANCE',
     )
     const bal = (await db.doc(`dealerBalances/${DEALER_UID}`).get()).data()
@@ -102,7 +111,7 @@ describe('TC-072 — decreaseDealerInventory', () => {
     await seedUser(DEALER_UID, DEALER_PROFILE)
     await seedDealerBalance(DEALER_UID, { stock: 5000, liquidite: 0 })
     const res = await decreaseDealerInventoryHandler(
-      makeRequest(DEALER_UID, { resource: 'stock', amount: 5000 }), { db, FieldValue },
+      makeRequest(DEALER_UID, { resource: 'stock', amount: 5000 }), { db, FieldValue, dealerNetworks: MONO_NETWORKS },
     )
     expect(res.newBalance).toBe(0)
     const bal = (await db.doc(`dealerBalances/${DEALER_UID}`).get()).data()
@@ -112,7 +121,7 @@ describe('TC-072 — decreaseDealerInventory', () => {
   it('[DE-05] inventaire absent (solde 0) → INSUFFICIENT_DEALER_BALANCE', async () => {
     await seedUser(DEALER_UID, DEALER_PROFILE)
     await expectError(
-      decreaseDealerInventoryHandler(makeRequest(DEALER_UID, { resource: 'stock', amount: 1000 }), { db, FieldValue }),
+      decreaseDealerInventoryHandler(makeRequest(DEALER_UID, { resource: 'stock', amount: 1000 }), { db, FieldValue, dealerNetworks: MONO_NETWORKS }),
       'INSUFFICIENT_DEALER_BALANCE',
     )
     const exists = (await db.doc(`dealerBalances/${DEALER_UID}`).get()).exists
@@ -122,7 +131,7 @@ describe('TC-072 — decreaseDealerInventory', () => {
   it('[DE-06] appelant non-dealer → ROLE_FORBIDDEN', async () => {
     await seedUser(STORE_ADMIN_UID, STORE_ADMIN_PROFILE)
     await expectError(
-      decreaseDealerInventoryHandler(makeRequest(STORE_ADMIN_UID, { resource: 'stock', amount: 1000 }), { db, FieldValue }),
+      decreaseDealerInventoryHandler(makeRequest(STORE_ADMIN_UID, { resource: 'stock', amount: 1000 }), { db, FieldValue, dealerNetworks: MONO_NETWORKS }),
       'ROLE_FORBIDDEN',
     )
   })
@@ -130,7 +139,7 @@ describe('TC-072 — decreaseDealerInventory', () => {
   it('[DE-07] ressource invalide → INVALID_INVENTORY_RESOURCE', async () => {
     await seedUser(DEALER_UID, DEALER_PROFILE)
     await expectError(
-      decreaseDealerInventoryHandler(makeRequest(DEALER_UID, { resource: 'cash', amount: 1000 }), { db, FieldValue }),
+      decreaseDealerInventoryHandler(makeRequest(DEALER_UID, { resource: 'cash', amount: 1000 }), { db, FieldValue, dealerNetworks: MONO_NETWORKS }),
       'INVALID_INVENTORY_RESOURCE',
     )
   })
@@ -138,7 +147,7 @@ describe('TC-072 — decreaseDealerInventory', () => {
   it('[DE-08] montant invalide → INVALID_TRANSFER_AMOUNT', async () => {
     await seedUser(DEALER_UID, DEALER_PROFILE)
     await expectError(
-      decreaseDealerInventoryHandler(makeRequest(DEALER_UID, { resource: 'stock', amount: 0 }), { db, FieldValue }),
+      decreaseDealerInventoryHandler(makeRequest(DEALER_UID, { resource: 'stock', amount: 0 }), { db, FieldValue, dealerNetworks: MONO_NETWORKS }),
       'INVALID_TRANSFER_AMOUNT',
     )
   })

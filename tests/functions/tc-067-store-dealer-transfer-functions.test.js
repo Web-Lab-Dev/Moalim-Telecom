@@ -18,6 +18,15 @@ import { confirmStoreDealerTransferHandler } from '../../functions/src/storeTran
 import { rejectStoreDealerTransferHandler } from '../../functions/src/storeTransfers/rejectStoreDealerTransfer.js'
 import { replenishDealerInventoryHandler } from '../../functions/src/storeTransfers/replenishDealerInventory.js'
 
+// Profil dealer MONO-réseau injecté explicitement. Ces tests caractérisent la
+// logique des handlers (auth, montants, soldes, audit) — le réseau y est
+// incident. Ils s'appuyaient sur le DEALER_NETWORKS committé, qui valait
+// ['Orange'] : la régénération pour Moalim les a donc mis au rouge sur
+// « Réseau requis (profil multi-réseaux) ». L'injection rend l'intention
+// explicite et le test indépendant du client déployé. Le comportement
+// multi-réseaux est couvert par les sections §MN dédiées.
+const MONO_NETWORKS = ['Orange']
+
 let adminApp
 let db
 
@@ -102,7 +111,7 @@ describe('TC-067-CR — create', () => {
 
     const res = await createStoreDealerTransferHandler(
       makeRequest(STORE_ADMIN_UID, { transferType: 'return_stock', amount: 5000 }),
-      { db, FieldValue },
+      { db, FieldValue, dealerNetworks: MONO_NETWORKS },
     )
     expect(res.success).toBe(true)
     expect(res.previousStoreBalance).toBe(50000)
@@ -132,7 +141,7 @@ describe('TC-067-CR — create', () => {
 
     const res = await createStoreDealerTransferHandler(
       makeRequest(STORE_ADMIN_UID, { transferType: 'return_liquidity', amount: 5000 }),
-      { db, FieldValue },
+      { db, FieldValue, dealerNetworks: MONO_NETWORKS },
     )
     expect(res.newStoreBalance).toBe(25000)
     const bal = (await db.doc(`clients/${STORE_A}/networkBalances/current`).get()).data()
@@ -148,7 +157,7 @@ describe('TC-067-CR — create', () => {
     await expectError(
       createStoreDealerTransferHandler(
         makeRequest(STORE_ADMIN_UID, { transferType: 'return_stock', amount: 999999 }),
-        { db, FieldValue },
+        { db, FieldValue, dealerNetworks: MONO_NETWORKS },
       ),
       'INSUFFICIENT_STORE_BALANCE',
     )
@@ -164,7 +173,7 @@ describe('TC-067-CR — create', () => {
     await expectError(
       createStoreDealerTransferHandler(
         makeRequest(DEALER_UID, { transferType: 'return_stock', amount: 5000 }),
-        { db, FieldValue },
+        { db, FieldValue, dealerNetworks: MONO_NETWORKS },
       ),
       'ROLE_FORBIDDEN',
     )
@@ -176,7 +185,7 @@ describe('TC-067-CR — create', () => {
     await expectError(
       createStoreDealerTransferHandler(
         makeRequest(STORE_ADMIN_UID, { transferType: 'return_stock', amount: 5000 }),
-        { db, FieldValue },
+        { db, FieldValue, dealerNetworks: MONO_NETWORKS },
       ),
       'DEALER_NOT_FOUND',
     )
@@ -188,7 +197,7 @@ describe('TC-067-CR — create', () => {
     await expectError(
       createStoreDealerTransferHandler(
         makeRequest(STORE_ADMIN_UID, { transferType: 'return_cash', amount: 5000 }),
-        { db, FieldValue },
+        { db, FieldValue, dealerNetworks: MONO_NETWORKS },
       ),
       'INVALID_TRANSFER_TYPE',
     )
@@ -200,7 +209,7 @@ describe('TC-067-CR — create', () => {
     await expectError(
       createStoreDealerTransferHandler(
         makeRequest(STORE_ADMIN_UID, { transferType: 'return_stock', amount: -5 }),
-        { db, FieldValue },
+        { db, FieldValue, dealerNetworks: MONO_NETWORKS },
       ),
       'INVALID_TRANSFER_AMOUNT',
     )
@@ -216,7 +225,7 @@ describe('TC-067-CR — create', () => {
     await expectError(
       createStoreDealerTransferHandler(
         makeRequest(STORE_ADMIN_UID, { transferType: 'return_stock', amount: 5000 }),
-        { db, FieldValue },
+        { db, FieldValue, dealerNetworks: MONO_NETWORKS },
       ),
       'MULTIPLE_DEALERS_ACTIVE',
     )
@@ -237,7 +246,7 @@ describe('TC-067-CO — confirm', () => {
 
     const res = await confirmStoreDealerTransferHandler(
       makeRequest(DEALER_UID, { transferId: 't-1' }),
-      { db, FieldValue },
+      { db, FieldValue, dealerNetworks: MONO_NETWORKS },
     )
     expect(res.success).toBe(true)
     expect(res.previousDealerBalance).toBe(0)
@@ -263,7 +272,7 @@ describe('TC-067-CO — confirm', () => {
 
     const res = await confirmStoreDealerTransferHandler(
       makeRequest(DEALER_UID, { transferId: 't-liq' }),
-      { db, FieldValue },
+      { db, FieldValue, dealerNetworks: MONO_NETWORKS },
     )
     expect(res.success).toBe(true)
     expect(res.newDealerBalance).toBeNull()
@@ -289,7 +298,7 @@ describe('TC-067-CO — confirm', () => {
 
     const res = await confirmStoreDealerTransferHandler(
       makeRequest(DEALER_UID, { transferId: 't-liq2' }),
-      { db, FieldValue },
+      { db, FieldValue, dealerNetworks: MONO_NETWORKS },
     )
     expect(res.success).toBe(true)
     expect(res.newDealerBalance).toBeNull()
@@ -306,7 +315,7 @@ describe('TC-067-CO — confirm', () => {
     await seedUser(STORE_ADMIN_UID, STORE_ADMIN_PROFILE)
     await seedTransfer('t-1', basePendingTransfer())
     await expectError(
-      confirmStoreDealerTransferHandler(makeRequest(STORE_ADMIN_UID, { transferId: 't-1' }), { db, FieldValue }),
+      confirmStoreDealerTransferHandler(makeRequest(STORE_ADMIN_UID, { transferId: 't-1' }), { db, FieldValue, dealerNetworks: MONO_NETWORKS }),
       'ROLE_FORBIDDEN',
     )
   })
@@ -314,7 +323,7 @@ describe('TC-067-CO — confirm', () => {
   it('[CO-04] transfert introuvable → TRANSFER_NOT_FOUND', async () => {
     await seedUser(DEALER_UID, DEALER_PROFILE)
     await expectError(
-      confirmStoreDealerTransferHandler(makeRequest(DEALER_UID, { transferId: 'nope' }), { db, FieldValue }),
+      confirmStoreDealerTransferHandler(makeRequest(DEALER_UID, { transferId: 'nope' }), { db, FieldValue, dealerNetworks: MONO_NETWORKS }),
       'TRANSFER_NOT_FOUND',
     )
   })
@@ -323,7 +332,7 @@ describe('TC-067-CO — confirm', () => {
     await seedUser(DEALER_UID, DEALER_PROFILE)
     await seedTransfer('t-done', basePendingTransfer({ status: 'confirmed' }))
     await expectError(
-      confirmStoreDealerTransferHandler(makeRequest(DEALER_UID, { transferId: 't-done' }), { db, FieldValue }),
+      confirmStoreDealerTransferHandler(makeRequest(DEALER_UID, { transferId: 't-done' }), { db, FieldValue, dealerNetworks: MONO_NETWORKS }),
       'TRANSFER_NOT_PENDING',
     )
   })
@@ -332,7 +341,7 @@ describe('TC-067-CO — confirm', () => {
     await seedUser(OTHER_DEALER_UID, DEALER_PROFILE)
     await seedTransfer('t-1', basePendingTransfer()) // dealerUid = DEALER_UID
     await expectError(
-      confirmStoreDealerTransferHandler(makeRequest(OTHER_DEALER_UID, { transferId: 't-1' }), { db, FieldValue }),
+      confirmStoreDealerTransferHandler(makeRequest(OTHER_DEALER_UID, { transferId: 't-1' }), { db, FieldValue, dealerNetworks: MONO_NETWORKS }),
       'TRANSFER_DEALER_MISMATCH',
     )
   })
@@ -348,7 +357,7 @@ describe('TC-067-RJ — reject', () => {
 
     const res = await rejectStoreDealerTransferHandler(
       makeRequest(DEALER_UID, { transferId: 't-1', rejectionReason: 'Montant erroné' }),
-      { db, FieldValue },
+      { db, FieldValue, dealerNetworks: MONO_NETWORKS },
     )
     expect(res.success).toBe(true)
 
@@ -371,7 +380,7 @@ describe('TC-067-RJ — reject', () => {
     await seedUser(DEALER_UID, DEALER_PROFILE)
     await seedTransfer('t-1', basePendingTransfer())
     await expectError(
-      rejectStoreDealerTransferHandler(makeRequest(DEALER_UID, { transferId: 't-1', rejectionReason: 'ab' }), { db, FieldValue }),
+      rejectStoreDealerTransferHandler(makeRequest(DEALER_UID, { transferId: 't-1', rejectionReason: 'ab' }), { db, FieldValue, dealerNetworks: MONO_NETWORKS }),
       'INVALID_REJECTION_REASON',
     )
   })
@@ -381,7 +390,7 @@ describe('TC-067-RJ — reject', () => {
     await seedBalance(STORE_A, { balances: { Orange: { stock: 45000, liquidite: 30000 } } })
     await seedTransfer('t-rej', basePendingTransfer({ status: 'rejected' }))
     await expectError(
-      rejectStoreDealerTransferHandler(makeRequest(DEALER_UID, { transferId: 't-rej', rejectionReason: 'Motif valide' }), { db, FieldValue }),
+      rejectStoreDealerTransferHandler(makeRequest(DEALER_UID, { transferId: 't-rej', rejectionReason: 'Motif valide' }), { db, FieldValue, dealerNetworks: MONO_NETWORKS }),
       'TRANSFER_NOT_PENDING',
     )
     const bal = (await db.doc(`clients/${STORE_A}/networkBalances/current`).get()).data()
@@ -392,7 +401,7 @@ describe('TC-067-RJ — reject', () => {
     await seedUser(OTHER_DEALER_UID, DEALER_PROFILE)
     await seedTransfer('t-1', basePendingTransfer())
     await expectError(
-      rejectStoreDealerTransferHandler(makeRequest(OTHER_DEALER_UID, { transferId: 't-1', rejectionReason: 'Motif valide' }), { db, FieldValue }),
+      rejectStoreDealerTransferHandler(makeRequest(OTHER_DEALER_UID, { transferId: 't-1', rejectionReason: 'Motif valide' }), { db, FieldValue, dealerNetworks: MONO_NETWORKS }),
       'TRANSFER_DEALER_MISMATCH',
     )
   })
@@ -404,7 +413,7 @@ describe('TC-067-RP — replenish', () => {
     await seedUser(DEALER_UID, DEALER_PROFILE)
     const res = await replenishDealerInventoryHandler(
       makeRequest(DEALER_UID, { resource: 'stock', amount: 20000 }),
-      { db, FieldValue },
+      { db, FieldValue, dealerNetworks: MONO_NETWORKS },
     )
     expect(res.success).toBe(true)
     expect(res.previousBalance).toBe(0)
@@ -421,7 +430,7 @@ describe('TC-067-RP — replenish', () => {
     await db.doc(`dealerBalances/${DEALER_UID}`).set({ balances: { Orange: { stock: 5000, liquidite: 1000 } } })
     const res = await replenishDealerInventoryHandler(
       makeRequest(DEALER_UID, { resource: 'liquidite', amount: 3000 }),
-      { db, FieldValue },
+      { db, FieldValue, dealerNetworks: MONO_NETWORKS },
     )
     expect(res.newBalance).toBe(4000)
     const dbal = (await db.doc(`dealerBalances/${DEALER_UID}`).get()).data()
@@ -432,7 +441,7 @@ describe('TC-067-RP — replenish', () => {
   it('[RP-03] appelant non dealer → ROLE_FORBIDDEN', async () => {
     await seedUser(STORE_ADMIN_UID, STORE_ADMIN_PROFILE)
     await expectError(
-      replenishDealerInventoryHandler(makeRequest(STORE_ADMIN_UID, { resource: 'stock', amount: 1000 }), { db, FieldValue }),
+      replenishDealerInventoryHandler(makeRequest(STORE_ADMIN_UID, { resource: 'stock', amount: 1000 }), { db, FieldValue, dealerNetworks: MONO_NETWORKS }),
       'ROLE_FORBIDDEN',
     )
   })
@@ -440,7 +449,7 @@ describe('TC-067-RP — replenish', () => {
   it('[RP-04] ressource invalide → INVALID_INVENTORY_RESOURCE', async () => {
     await seedUser(DEALER_UID, DEALER_PROFILE)
     await expectError(
-      replenishDealerInventoryHandler(makeRequest(DEALER_UID, { resource: 'cash', amount: 1000 }), { db, FieldValue }),
+      replenishDealerInventoryHandler(makeRequest(DEALER_UID, { resource: 'cash', amount: 1000 }), { db, FieldValue, dealerNetworks: MONO_NETWORKS }),
       'INVALID_INVENTORY_RESOURCE',
     )
   })
@@ -448,7 +457,7 @@ describe('TC-067-RP — replenish', () => {
   it('[RP-05] montant invalide → INVALID_TRANSFER_AMOUNT', async () => {
     await seedUser(DEALER_UID, DEALER_PROFILE)
     await expectError(
-      replenishDealerInventoryHandler(makeRequest(DEALER_UID, { resource: 'stock', amount: 0 }), { db, FieldValue }),
+      replenishDealerInventoryHandler(makeRequest(DEALER_UID, { resource: 'stock', amount: 0 }), { db, FieldValue, dealerNetworks: MONO_NETWORKS }),
       'INVALID_TRANSFER_AMOUNT',
     )
   })

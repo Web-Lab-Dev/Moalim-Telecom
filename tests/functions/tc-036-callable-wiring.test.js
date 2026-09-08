@@ -60,7 +60,11 @@ describe('TC-036-WRA — exports callable de index.js', () => {
     // Import dynamique : index.js appelle initializeApp() au niveau module,
     // ce qui nécessite FIRESTORE_EMULATOR_HOST (déjà vérifié en beforeAll global).
     indexModule = await import('../../functions/src/index.js')
-  })
+    // 30 s : le tout premier chargement de index.js est lent sur poste Windows
+    // (cache de modules froid + analyse antivirus des fichiers modifies) — mesure
+    // a 14,5 s a froid contre ~1 s a chaud. Le defaut de 10 s echouait par
+    // intermittence, sans aucun rapport avec le code teste.
+  }, 30000)
 
   it('[WRA-01] confirmDealerRequest est exporté', () => {
     expect(indexModule.confirmDealerRequest).toBeDefined()
@@ -93,6 +97,9 @@ describe('TC-036-WRA — exports callable de index.js', () => {
       'replenishDealerInventory',
       'decreaseDealerInventory',
       'createPartnerDeposit',
+      // Passerelle SMS (c670b4f) — non deployees a ce jour, mais exportees.
+      'ingestSms',
+      'processSms',
     ])
     for (const key of Object.keys(indexModule)) {
       expect(

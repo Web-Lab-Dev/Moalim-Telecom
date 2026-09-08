@@ -34,6 +34,15 @@ import { DealerRequestError } from '../../functions/src/errors.js'
 import { confirmDealerRequestHandler } from '../../functions/src/dealerRequests/confirmDealerRequest.js'
 import { rejectDealerRequestHandler } from '../../functions/src/dealerRequests/rejectDealerRequest.js'
 
+// Profil dealer MONO-réseau injecté explicitement. Ces tests caractérisent la
+// logique des handlers (auth, montants, soldes, audit) — le réseau y est
+// incident. Ils s'appuyaient sur le DEALER_NETWORKS committé, qui valait
+// ['Orange'] : la régénération pour Moalim les a donc mis au rouge sur
+// « Réseau requis (profil multi-réseaux) ». L'injection rend l'intention
+// explicite et le test indépendant du client déployé. Le comportement
+// multi-réseaux est couvert par les sections §MN dédiées.
+const MONO_NETWORKS = ['Orange']
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Setup Admin SDK + sécurité projet
 // ─────────────────────────────────────────────────────────────────────────────
@@ -185,7 +194,7 @@ describe('TC-035-CF — confirmDealerRequestHandler', () => {
 
     const result = await confirmDealerRequestHandler(
       makeRequest(STORE_ADMIN_UID, { requestId: 'req-1' }),
-      { db, FieldValue }
+      { db, FieldValue, dealerNetworks: MONO_NETWORKS }
     )
 
     expect(result.success).toBe(true)
@@ -230,7 +239,7 @@ describe('TC-035-CF — confirmDealerRequestHandler', () => {
 
     const result = await confirmDealerRequestHandler(
       makeRequest(STORE_ADMIN_UID, { requestId: 'req-liq' }),
-      { db, FieldValue }
+      { db, FieldValue, dealerNetworks: MONO_NETWORKS }
     )
 
     expect(result.previousBalance).toBe(30000)
@@ -245,41 +254,41 @@ describe('TC-035-CF — confirmDealerRequestHandler', () => {
 
   it('[CF-03] sans auth → UNAUTHENTICATED', async () => {
     await expect(
-      confirmDealerRequestHandler(makeRequest(null, { requestId: 'req-1' }), { db, FieldValue })
+      confirmDealerRequestHandler(makeRequest(null, { requestId: 'req-1' }), { db, FieldValue, dealerNetworks: MONO_NETWORKS })
     ).rejects.toMatchObject({ code: 'UNAUTHENTICATED' })
   })
 
   it('[CF-04] requestId manquant → INVALID_REQUEST_ID', async () => {
     await seedUser(STORE_ADMIN_UID, STORE_ADMIN_PROFILE)
     await expect(
-      confirmDealerRequestHandler(makeRequest(STORE_ADMIN_UID, {}), { db, FieldValue })
+      confirmDealerRequestHandler(makeRequest(STORE_ADMIN_UID, {}), { db, FieldValue, dealerNetworks: MONO_NETWORKS })
     ).rejects.toMatchObject({ code: 'INVALID_REQUEST_ID' })
   })
 
   it('[CF-05] acteur inconnu → PROFILE_NOT_FOUND', async () => {
     await expect(
-      confirmDealerRequestHandler(makeRequest('uid-inconnu', { requestId: 'req-1' }), { db, FieldValue })
+      confirmDealerRequestHandler(makeRequest('uid-inconnu', { requestId: 'req-1' }), { db, FieldValue, dealerNetworks: MONO_NETWORKS })
     ).rejects.toMatchObject({ code: 'PROFILE_NOT_FOUND' })
   })
 
   it('[CF-06] acteur inactif → PROFILE_INACTIVE', async () => {
     await seedUser(INACTIVE_UID, INACTIVE_PROFILE)
     await expect(
-      confirmDealerRequestHandler(makeRequest(INACTIVE_UID, { requestId: 'req-1' }), { db, FieldValue })
+      confirmDealerRequestHandler(makeRequest(INACTIVE_UID, { requestId: 'req-1' }), { db, FieldValue, dealerNetworks: MONO_NETWORKS })
     ).rejects.toMatchObject({ code: 'PROFILE_INACTIVE' })
   })
 
   it('[CF-07] rôle dealer (non store_admin) → ROLE_FORBIDDEN', async () => {
     await seedUser(DEALER_UID, DEALER_PROFILE)
     await expect(
-      confirmDealerRequestHandler(makeRequest(DEALER_UID, { requestId: 'req-1' }), { db, FieldValue })
+      confirmDealerRequestHandler(makeRequest(DEALER_UID, { requestId: 'req-1' }), { db, FieldValue, dealerNetworks: MONO_NETWORKS })
     ).rejects.toMatchObject({ code: 'ROLE_FORBIDDEN' })
   })
 
   it('[CF-08] demande inexistante → REQUEST_NOT_FOUND', async () => {
     await seedUser(STORE_ADMIN_UID, STORE_ADMIN_PROFILE)
     await expect(
-      confirmDealerRequestHandler(makeRequest(STORE_ADMIN_UID, { requestId: 'req-inexistante' }), { db, FieldValue })
+      confirmDealerRequestHandler(makeRequest(STORE_ADMIN_UID, { requestId: 'req-inexistante' }), { db, FieldValue, dealerNetworks: MONO_NETWORKS })
     ).rejects.toMatchObject({ code: 'REQUEST_NOT_FOUND' })
   })
 
@@ -294,7 +303,7 @@ describe('TC-035-CF — confirmDealerRequestHandler', () => {
       newBalance:      50000,
     })
     await expect(
-      confirmDealerRequestHandler(makeRequest(STORE_ADMIN_UID, { requestId: 'req-confirmed' }), { db, FieldValue })
+      confirmDealerRequestHandler(makeRequest(STORE_ADMIN_UID, { requestId: 'req-confirmed' }), { db, FieldValue, dealerNetworks: MONO_NETWORKS })
     ).rejects.toMatchObject({ code: 'REQUEST_NOT_PENDING' })
   })
 
@@ -302,7 +311,7 @@ describe('TC-035-CF — confirmDealerRequestHandler', () => {
     await seedUser(OTHER_ADMIN_UID, OTHER_ADMIN_PROFILE)
     await seedRequest('req-store-a', BASE_REQ) // targetStoreId = store-A
     await expect(
-      confirmDealerRequestHandler(makeRequest(OTHER_ADMIN_UID, { requestId: 'req-store-a' }), { db, FieldValue })
+      confirmDealerRequestHandler(makeRequest(OTHER_ADMIN_UID, { requestId: 'req-store-a' }), { db, FieldValue, dealerNetworks: MONO_NETWORKS })
     ).rejects.toMatchObject({ code: 'REQUEST_STORE_MISMATCH' })
   })
 
@@ -311,7 +320,7 @@ describe('TC-035-CF — confirmDealerRequestHandler', () => {
     await seedRequest('req-1', BASE_REQ)
     // Pas de seedBalance → BALANCE_NOT_FOUND
     await expect(
-      confirmDealerRequestHandler(makeRequest(STORE_ADMIN_UID, { requestId: 'req-1' }), { db, FieldValue })
+      confirmDealerRequestHandler(makeRequest(STORE_ADMIN_UID, { requestId: 'req-1' }), { db, FieldValue, dealerNetworks: MONO_NETWORKS })
     ).rejects.toMatchObject({ code: 'BALANCE_NOT_FOUND' })
   })
 
@@ -322,7 +331,7 @@ describe('TC-035-CF — confirmDealerRequestHandler', () => {
       balances: { Orange: { stock: Number.MAX_SAFE_INTEGER, liquidite: 0 } },
     })
     await expect(
-      confirmDealerRequestHandler(makeRequest(STORE_ADMIN_UID, { requestId: 'req-overflow' }), { db, FieldValue })
+      confirmDealerRequestHandler(makeRequest(STORE_ADMIN_UID, { requestId: 'req-overflow' }), { db, FieldValue, dealerNetworks: MONO_NETWORKS })
     ).rejects.toMatchObject({ code: 'BALANCE_OVERFLOW' })
   })
 
@@ -334,12 +343,12 @@ describe('TC-035-CF — confirmDealerRequestHandler', () => {
     // Premier appel réussit
     await confirmDealerRequestHandler(
       makeRequest(STORE_ADMIN_UID, { requestId: 'req-1' }),
-      { db, FieldValue }
+      { db, FieldValue, dealerNetworks: MONO_NETWORKS }
     )
 
     // Deuxième appel sur la même demande → REQUEST_NOT_PENDING
     await expect(
-      confirmDealerRequestHandler(makeRequest(STORE_ADMIN_UID, { requestId: 'req-1' }), { db, FieldValue })
+      confirmDealerRequestHandler(makeRequest(STORE_ADMIN_UID, { requestId: 'req-1' }), { db, FieldValue, dealerNetworks: MONO_NETWORKS })
     ).rejects.toMatchObject({ code: 'REQUEST_NOT_PENDING' })
   })
 })
@@ -356,7 +365,7 @@ describe('TC-035-RJ — rejectDealerRequestHandler', () => {
 
     const result = await rejectDealerRequestHandler(
       makeRequest(STORE_ADMIN_UID, { requestId: 'req-1', rejectionReason: 'Solde insuffisant.' }),
-      { db, FieldValue }
+      { db, FieldValue, dealerNetworks: MONO_NETWORKS }
     )
 
     expect(result.success).toBe(true)
@@ -392,7 +401,7 @@ describe('TC-035-RJ — rejectDealerRequestHandler', () => {
     await expect(
       rejectDealerRequestHandler(
         makeRequest(STORE_ADMIN_UID, { requestId: 'req-1' }),
-        { db, FieldValue }
+        { db, FieldValue, dealerNetworks: MONO_NETWORKS }
       )
     ).rejects.toMatchObject({ code: 'INVALID_REJECTION_REASON' })
   })
@@ -402,7 +411,7 @@ describe('TC-035-RJ — rejectDealerRequestHandler', () => {
     await expect(
       rejectDealerRequestHandler(
         makeRequest(STORE_ADMIN_UID, { requestId: 'req-1', rejectionReason: 'ab' }),
-        { db, FieldValue }
+        { db, FieldValue, dealerNetworks: MONO_NETWORKS }
       )
     ).rejects.toMatchObject({ code: 'INVALID_REJECTION_REASON' })
   })
@@ -412,7 +421,7 @@ describe('TC-035-RJ — rejectDealerRequestHandler', () => {
     await expect(
       rejectDealerRequestHandler(
         makeRequest(STORE_ADMIN_UID, { requestId: 'req-1', rejectionReason: 'a'.repeat(501) }),
-        { db, FieldValue }
+        { db, FieldValue, dealerNetworks: MONO_NETWORKS }
       )
     ).rejects.toMatchObject({ code: 'INVALID_REJECTION_REASON' })
   })
@@ -421,7 +430,7 @@ describe('TC-035-RJ — rejectDealerRequestHandler', () => {
     await expect(
       rejectDealerRequestHandler(
         makeRequest(null, { requestId: 'req-1', rejectionReason: 'Motif valide.' }),
-        { db, FieldValue }
+        { db, FieldValue, dealerNetworks: MONO_NETWORKS }
       )
     ).rejects.toMatchObject({ code: 'UNAUTHENTICATED' })
   })
@@ -431,7 +440,7 @@ describe('TC-035-RJ — rejectDealerRequestHandler', () => {
     await expect(
       rejectDealerRequestHandler(
         makeRequest(STORE_ADMIN_UID, { requestId: 'req-inexistante', rejectionReason: 'Motif valide.' }),
-        { db, FieldValue }
+        { db, FieldValue, dealerNetworks: MONO_NETWORKS }
       )
     ).rejects.toMatchObject({ code: 'REQUEST_NOT_FOUND' })
   })
@@ -448,7 +457,7 @@ describe('TC-035-RJ — rejectDealerRequestHandler', () => {
     await expect(
       rejectDealerRequestHandler(
         makeRequest(STORE_ADMIN_UID, { requestId: 'req-rejected', rejectionReason: 'Second motif.' }),
-        { db, FieldValue }
+        { db, FieldValue, dealerNetworks: MONO_NETWORKS }
       )
     ).rejects.toMatchObject({ code: 'REQUEST_NOT_PENDING' })
   })
@@ -459,7 +468,7 @@ describe('TC-035-RJ — rejectDealerRequestHandler', () => {
     await expect(
       rejectDealerRequestHandler(
         makeRequest(OTHER_ADMIN_UID, { requestId: 'req-store-a', rejectionReason: 'Motif valide.' }),
-        { db, FieldValue }
+        { db, FieldValue, dealerNetworks: MONO_NETWORKS }
       )
     ).rejects.toMatchObject({ code: 'REQUEST_STORE_MISMATCH' })
   })
@@ -477,7 +486,7 @@ describe('TC-035-RJ — rejectDealerRequestHandler', () => {
     await expect(
       rejectDealerRequestHandler(
         makeRequest(STORE_ADMIN_UID, { requestId: 'req-confirmed', rejectionReason: 'Motif valide.' }),
-        { db, FieldValue }
+        { db, FieldValue, dealerNetworks: MONO_NETWORKS }
       )
     ).rejects.toMatchObject({ code: 'REQUEST_NOT_PENDING' })
   })
@@ -726,7 +735,7 @@ describe('TC-035-PE — absence d\'effets partiels', () => {
     // Pas de balance → BALANCE_NOT_FOUND
 
     await expect(
-      confirmDealerRequestHandler(makeRequest(STORE_ADMIN_UID, { requestId: 'req-pe-1' }), { db, FieldValue })
+      confirmDealerRequestHandler(makeRequest(STORE_ADMIN_UID, { requestId: 'req-pe-1' }), { db, FieldValue, dealerNetworks: MONO_NETWORKS })
     ).rejects.toMatchObject({ code: 'BALANCE_NOT_FOUND' })
 
     const reqSnap = await db.doc('dealerRequests/req-pe-1').get()
@@ -750,7 +759,7 @@ describe('TC-035-PE — absence d\'effets partiels', () => {
     await seedBalance(STORE_A, decimalBalance)
 
     await expect(
-      confirmDealerRequestHandler(makeRequest(STORE_ADMIN_UID, { requestId: 'req-pe-2' }), { db, FieldValue })
+      confirmDealerRequestHandler(makeRequest(STORE_ADMIN_UID, { requestId: 'req-pe-2' }), { db, FieldValue, dealerNetworks: MONO_NETWORKS })
     ).rejects.toMatchObject({ code: 'INVALID_BALANCE_DATA' })
 
     const reqSnap = await db.doc('dealerRequests/req-pe-2').get()
@@ -771,7 +780,7 @@ describe('TC-035-PE — absence d\'effets partiels', () => {
     })
 
     await expect(
-      confirmDealerRequestHandler(makeRequest(STORE_ADMIN_UID, { requestId: 'req-pe-3' }), { db, FieldValue })
+      confirmDealerRequestHandler(makeRequest(STORE_ADMIN_UID, { requestId: 'req-pe-3' }), { db, FieldValue, dealerNetworks: MONO_NETWORKS })
     ).rejects.toMatchObject({ code: 'INVALID_BALANCE_DATA' })
 
     const reqSnap = await db.doc('dealerRequests/req-pe-3').get()
@@ -793,7 +802,7 @@ describe('TC-035-PE — absence d\'effets partiels', () => {
     })
 
     await expect(
-      confirmDealerRequestHandler(makeRequest(STORE_ADMIN_UID, { requestId: 'req-pe-4' }), { db, FieldValue })
+      confirmDealerRequestHandler(makeRequest(STORE_ADMIN_UID, { requestId: 'req-pe-4' }), { db, FieldValue, dealerNetworks: MONO_NETWORKS })
     ).rejects.toMatchObject({ code: 'BALANCE_OVERFLOW' })
 
     const reqSnap = await db.doc('dealerRequests/req-pe-4').get()
@@ -814,7 +823,7 @@ describe('TC-035-PE — absence d\'effets partiels', () => {
     await seedBalance(STORE_A, BASE_BALANCE)
 
     await expect(
-      confirmDealerRequestHandler(makeRequest(STORE_ADMIN_UID, { requestId: 'req-pe-5' }), { db, FieldValue })
+      confirmDealerRequestHandler(makeRequest(STORE_ADMIN_UID, { requestId: 'req-pe-5' }), { db, FieldValue, dealerNetworks: MONO_NETWORKS })
     ).rejects.toMatchObject({ code: 'REQUEST_NOT_PENDING' })
 
     // Solde inchangé
@@ -831,7 +840,7 @@ describe('TC-035-PE — absence d\'effets partiels', () => {
     await seedBalance(STORE_A, BASE_BALANCE)
 
     await expect(
-      confirmDealerRequestHandler(makeRequest(OTHER_ADMIN_UID, { requestId: 'req-pe-6' }), { db, FieldValue })
+      confirmDealerRequestHandler(makeRequest(OTHER_ADMIN_UID, { requestId: 'req-pe-6' }), { db, FieldValue, dealerNetworks: MONO_NETWORKS })
     ).rejects.toMatchObject({ code: 'REQUEST_STORE_MISMATCH' })
 
     const reqSnap = await db.doc('dealerRequests/req-pe-6').get()
@@ -853,7 +862,7 @@ describe('TC-035-PE — absence d\'effets partiels', () => {
     await seedBalance(STORE_A, BASE_BALANCE)
 
     await expect(
-      confirmDealerRequestHandler(makeRequest(STORE_ADMIN_UID, { requestId: 'req-pe-7' }), { db, FieldValue })
+      confirmDealerRequestHandler(makeRequest(STORE_ADMIN_UID, { requestId: 'req-pe-7' }), { db, FieldValue, dealerNetworks: MONO_NETWORKS })
     ).rejects.toMatchObject({ code: 'INVALID_REQUEST_DATA' })
 
     const balSnap = await db.doc(`clients/${STORE_A}/networkBalances/current`).get()
@@ -879,7 +888,7 @@ describe('TC-035-PE2 — effets partiels profil (pré-vérification)', () => {
     await seedBalance(STORE_A, BASE_BALANCE)
 
     await expect(
-      confirmDealerRequestHandler(makeRequest(INACTIVE_UID, { requestId: 'req-pe-8' }), { db, FieldValue })
+      confirmDealerRequestHandler(makeRequest(INACTIVE_UID, { requestId: 'req-pe-8' }), { db, FieldValue, dealerNetworks: MONO_NETWORKS })
     ).rejects.toMatchObject({ code: 'PROFILE_INACTIVE' })
 
     const reqSnap = await db.doc('dealerRequests/req-pe-8').get()
@@ -896,7 +905,7 @@ describe('TC-035-PE2 — effets partiels profil (pré-vérification)', () => {
     await seedBalance(STORE_A, BASE_BALANCE)
 
     await expect(
-      confirmDealerRequestHandler(makeRequest(DEALER_UID, { requestId: 'req-pe-9' }), { db, FieldValue })
+      confirmDealerRequestHandler(makeRequest(DEALER_UID, { requestId: 'req-pe-9' }), { db, FieldValue, dealerNetworks: MONO_NETWORKS })
     ).rejects.toMatchObject({ code: 'ROLE_FORBIDDEN' })
 
     const reqSnap = await db.doc('dealerRequests/req-pe-9').get()
@@ -1111,7 +1120,7 @@ describe('TC-035-AU — audit unique après transaction réussie', () => {
 
     await confirmDealerRequestHandler(
       makeRequest(STORE_ADMIN_UID, { requestId: 'req-au-1' }),
-      { db, FieldValue }
+      { db, FieldValue, dealerNetworks: MONO_NETWORKS }
     )
 
     const auditSnap = await db.collection(`clients/${STORE_A}/auditLogs`).get()
@@ -1126,7 +1135,7 @@ describe('TC-035-AU — audit unique après transaction réussie', () => {
 
     await rejectDealerRequestHandler(
       makeRequest(STORE_ADMIN_UID, { requestId: 'req-au-2', rejectionReason: 'Audit unique test.' }),
-      { db, FieldValue }
+      { db, FieldValue, dealerNetworks: MONO_NETWORKS }
     )
 
     const auditSnap = await db.collection(`clients/${STORE_A}/auditLogs`).get()
@@ -1172,7 +1181,7 @@ describe('TC-035-MN — dealer multi-réseaux', () => {
     await expect(
       confirmDealerRequestHandler(
         makeRequest(STORE_ADMIN_UID, { requestId: 'req-moov-mono' }),
-        { db, FieldValue } // dealerNetworks par défaut = ['Orange']
+        { db, FieldValue, dealerNetworks: MONO_NETWORKS } // dealerNetworks par défaut = ['Orange']
       )
     ).rejects.toMatchObject({ code: 'INVALID_REQUEST_DATA' })
 

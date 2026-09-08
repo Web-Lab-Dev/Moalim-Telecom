@@ -15,6 +15,15 @@ import { initializeApp, getApps, deleteApp } from 'firebase-admin/app'
 import { getFirestore, FieldValue } from 'firebase-admin/firestore'
 import { createPartnerDepositHandler } from '../../functions/src/storeTransfers/createPartnerDeposit.js'
 
+// Profil dealer MONO-réseau injecté explicitement. Ces tests caractérisent la
+// logique des handlers (auth, montants, soldes, audit) — le réseau y est
+// incident. Ils s'appuyaient sur le DEALER_NETWORKS committé, qui valait
+// ['Orange'] : la régénération pour Moalim les a donc mis au rouge sur
+// « Réseau requis (profil multi-réseaux) ». L'injection rend l'intention
+// explicite et le test indépendant du client déployé. Le comportement
+// multi-réseaux est couvert par les sections §MN dédiées.
+const MONO_NETWORKS = ['Orange']
+
 let adminApp, db
 const PROJECT_ID = process.env.GCLOUD_PROJECT
 const FIRESTORE_HOST = process.env.FIRESTORE_EMULATOR_HOST
@@ -50,7 +59,7 @@ describe('TC-070 — createPartnerDeposit', () => {
     await seedUser(DEALER_UID, DEALER_PROFILE)
     await seedDealerBal({ stock: 40000, liquidite: 10000 })
 
-    const res = await createPartnerDepositHandler(req(DEALER_UID, { ...PARTNER, amount: 15000 }), { db, FieldValue })
+    const res = await createPartnerDepositHandler(req(DEALER_UID, { ...PARTNER, amount: 15000 }), { db, FieldValue, dealerNetworks: MONO_NETWORKS })
     expect(res.success).toBe(true)
     expect(res.newStock).toBe(25000)      // 40000 - 15000
     expect(res.newLiquidite).toBe(25000)  // 10000 + 15000
@@ -76,7 +85,7 @@ describe('TC-070 — createPartnerDeposit', () => {
     await seedUser(DEALER_UID, DEALER_PROFILE)
     await seedDealerBal({ stock: 5000, liquidite: 10000 })
     await expectError(
-      createPartnerDepositHandler(req(DEALER_UID, { ...PARTNER, amount: 15000 }), { db, FieldValue }),
+      createPartnerDepositHandler(req(DEALER_UID, { ...PARTNER, amount: 15000 }), { db, FieldValue, dealerNetworks: MONO_NETWORKS }),
       'INSUFFICIENT_DEALER_BALANCE',
     )
     const dbal = (await db.doc(`dealerBalances/${DEALER_UID}`).get()).data()
@@ -88,7 +97,7 @@ describe('TC-070 — createPartnerDeposit', () => {
   it('[PD-03] inventaire absent (0) → INSUFFICIENT_DEALER_BALANCE', async () => {
     await seedUser(DEALER_UID, DEALER_PROFILE)
     await expectError(
-      createPartnerDepositHandler(req(DEALER_UID, { ...PARTNER, amount: 1000 }), { db, FieldValue }),
+      createPartnerDepositHandler(req(DEALER_UID, { ...PARTNER, amount: 1000 }), { db, FieldValue, dealerNetworks: MONO_NETWORKS }),
       'INSUFFICIENT_DEALER_BALANCE',
     )
   })
@@ -96,7 +105,7 @@ describe('TC-070 — createPartnerDeposit', () => {
   it('[PD-04] appelant non dealer → ROLE_FORBIDDEN', async () => {
     await seedUser(STORE_ADMIN_UID, STORE_ADMIN_PROFILE)
     await expectError(
-      createPartnerDepositHandler(req(STORE_ADMIN_UID, { ...PARTNER, amount: 1000 }), { db, FieldValue }),
+      createPartnerDepositHandler(req(STORE_ADMIN_UID, { ...PARTNER, amount: 1000 }), { db, FieldValue, dealerNetworks: MONO_NETWORKS }),
       'ROLE_FORBIDDEN',
     )
   })
@@ -105,7 +114,7 @@ describe('TC-070 — createPartnerDeposit', () => {
     await seedUser(DEALER_UID, DEALER_PROFILE)
     await seedDealerBal({ stock: 40000, liquidite: 0 })
     await expectError(
-      createPartnerDepositHandler(req(DEALER_UID, { partnerId: '', partnerNom: 'X', amount: 1000 }), { db, FieldValue }),
+      createPartnerDepositHandler(req(DEALER_UID, { partnerId: '', partnerNom: 'X', amount: 1000 }), { db, FieldValue, dealerNetworks: MONO_NETWORKS }),
       'INVALID_PARTNER',
     )
   })
@@ -114,7 +123,7 @@ describe('TC-070 — createPartnerDeposit', () => {
     await seedUser(DEALER_UID, DEALER_PROFILE)
     await seedDealerBal({ stock: 40000, liquidite: 0 })
     await expectError(
-      createPartnerDepositHandler(req(DEALER_UID, { ...PARTNER, amount: 0 }), { db, FieldValue }),
+      createPartnerDepositHandler(req(DEALER_UID, { ...PARTNER, amount: 0 }), { db, FieldValue, dealerNetworks: MONO_NETWORKS }),
       'INVALID_TRANSFER_AMOUNT',
     )
   })
@@ -124,7 +133,7 @@ describe('TC-070 — createPartnerDeposit', () => {
     await seedDealerBal({ stock: 10000, liquidite: 40000 })
 
     const res = await createPartnerDepositHandler(
-      req(DEALER_UID, { ...PARTNER, amount: 15000, operation: 'withdrawal' }), { db, FieldValue })
+      req(DEALER_UID, { ...PARTNER, amount: 15000, operation: 'withdrawal' }), { db, FieldValue, dealerNetworks: MONO_NETWORKS })
     expect(res.success).toBe(true)
     expect(res.operation).toBe('withdrawal')
     expect(res.newStock).toBe(25000)      // 10000 + 15000
@@ -145,7 +154,7 @@ describe('TC-070 — createPartnerDeposit', () => {
     await seedUser(DEALER_UID, DEALER_PROFILE)
     await seedDealerBal({ stock: 40000, liquidite: 5000 })
     await expectError(
-      createPartnerDepositHandler(req(DEALER_UID, { ...PARTNER, amount: 15000, operation: 'withdrawal' }), { db, FieldValue }),
+      createPartnerDepositHandler(req(DEALER_UID, { ...PARTNER, amount: 15000, operation: 'withdrawal' }), { db, FieldValue, dealerNetworks: MONO_NETWORKS }),
       'INSUFFICIENT_DEALER_BALANCE',
     )
     const dbal = (await db.doc(`dealerBalances/${DEALER_UID}`).get()).data()
@@ -158,7 +167,7 @@ describe('TC-070 — createPartnerDeposit', () => {
     await seedUser(DEALER_UID, DEALER_PROFILE)
     await seedDealerBal({ stock: 40000, liquidite: 40000 })
     await expectError(
-      createPartnerDepositHandler(req(DEALER_UID, { ...PARTNER, amount: 1000, operation: 'transfer' }), { db, FieldValue }),
+      createPartnerDepositHandler(req(DEALER_UID, { ...PARTNER, amount: 1000, operation: 'transfer' }), { db, FieldValue, dealerNetworks: MONO_NETWORKS }),
       'INVALID_PARTNER',
     )
   })
@@ -168,7 +177,7 @@ describe('TC-070 — createPartnerDeposit', () => {
     // stock à la limite MAX_SAFE_INTEGER ; liquidité suffisante pour le débit.
     await seedDealerBal({ stock: 9007199254740991, liquidite: 5000 })
     await expectError(
-      createPartnerDepositHandler(req(DEALER_UID, { ...PARTNER, amount: 1000, operation: 'withdrawal' }), { db, FieldValue }),
+      createPartnerDepositHandler(req(DEALER_UID, { ...PARTNER, amount: 1000, operation: 'withdrawal' }), { db, FieldValue, dealerNetworks: MONO_NETWORKS }),
       'BALANCE_OVERFLOW',
     )
     const dbal = (await db.doc(`dealerBalances/${DEALER_UID}`).get()).data()
