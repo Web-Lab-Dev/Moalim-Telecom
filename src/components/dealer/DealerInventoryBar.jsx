@@ -6,7 +6,7 @@ import { subscribeDealerBalance, replenishDealerInventory, decreaseDealerInvento
 import { formatCurrency } from '../../utils/formatCurrency'
 import { DEALER_NETWORKS, IS_DEALER_MULTI_NETWORK } from '../../constants/dealerConstants'
 import { NETWORK_CONFIG } from '../../constants/networkConfig'
-import { emptyDealerInventory } from '../../utils/dealerInventory'
+import { emptyDealerInventory, showsNetworkSelector } from '../../utils/dealerInventory'
 import Toast from '../Toast'
 
 /**
@@ -106,9 +106,10 @@ function DealerInventoryBar() {
     submittingRef.current = true
     setSubmitting(true)
     const isDecrease = mode === 'decrease'
-    // Mono-réseau : payload historique { resource, amount } (aucun réseau transmis,
-    // compatible functions non mises à jour). Multi-réseaux : réseau sélectionné.
-    const args = IS_DEALER_MULTI_NETWORK ? { resource, amount, network } : { resource, amount }
+    // Le réseau n'est transmis que lorsqu'il était choisissable : stock sur un
+    // profil multi-réseaux. Mono-réseau et liquidité → payload { resource, amount }
+    // (compatible functions non mises à jour ; le serveur résout lui-même le casier).
+    const args = showsNetworkSelector(resource) ? { resource, amount, network } : { resource, amount }
     try {
       if (isDecrease) await decreaseDealerInventory(args)
       else await replenishDealerInventory(args)
@@ -193,10 +194,11 @@ function DealerInventoryBar() {
             </p>
 
             <div className="mt-4 space-y-4">
-              {IS_DEALER_MULTI_NETWORK && (
+              <Segmented label="Ressource" name="resource" options={RESOURCES} value={resource} onChange={setResource} />
+              {/* Le réseau ne concerne que le stock : la liquidité est une caisse unique. */}
+              {showsNetworkSelector(resource) && (
                 <Segmented label="Réseau" name="network" options={NETWORK_SEGMENT_OPTIONS} value={network} onChange={setNetwork} />
               )}
-              <Segmented label="Ressource" name="resource" options={RESOURCES} value={resource} onChange={setResource} />
               <Segmented label="Opération" name="operation" options={OPERATIONS} value={mode} onChange={setMode} />
               <div>
                 <label htmlFor="dealer-adjust-amount" className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-gray-500">Montant</label>

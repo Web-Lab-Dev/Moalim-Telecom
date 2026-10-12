@@ -33,6 +33,74 @@ export function resolveTransferNetwork(candidate, dealerNetworks = DEALER_NETWOR
   return candidate
 }
 
+// ── Liquidité : une caisse unique, sans réseau ──────────────────────────────
+// Le stock est détenu PAR RÉSEAU (du float chez Orange, chez Moov…). La
+// liquidité est de l'argent liquide : elle n'appartient à aucun opérateur. Elle
+// est donc toujours rangée dans le casier primaire du profil, et le réseau
+// éventuellement transmis par le client est IGNORÉ — l'invariant est tenu par
+// le serveur, jamais par le fait que l'interface cache un sélecteur.
+export const LIQUIDITY_RESOURCE = 'liquidite'
+
+export function isLiquidityResource(resource) {
+  return resource === LIQUIDITY_RESOURCE
+}
+
+/** Casier de rangement d'une opération d'inventaire (stock → réseau ; liquidité → primaire). */
+export function resolveInventoryNetwork(resource, candidate, dealerNetworks = DEALER_NETWORKS) {
+  if (!isLiquidityResource(resource)) return resolveTransferNetwork(candidate, dealerNetworks)
+
+  const list = Array.isArray(dealerNetworks) ? dealerNetworks : [...dealerNetworks]
+  const primary = list[0]
+  if (!primary) {
+    throw new DealerRequestError('INVALID_TRANSFER_NETWORK', 'Profil dealer sans réseau configuré.')
+  }
+  return primary
+}
+
+/**
+ * Liquidité totale du dealer, tous casiers confondus.
+ *
+ * Tolère l'héritage : des liquidités rangées sur un casier non primaire — le
+ * défaut corrigé ici — restent comptées, donc retirables. C'est ce qui permet
+ * de corriger le rangement sans migrer la moindre donnée de production.
+ */
+export function readDealerLiquidityTotal(balanceData, dealerNetworks = DEALER_NETWORKS) {
+  const list = Array.isArray(dealerNetworks) ? dealerNetworks : [...dealerNetworks]
+  return list.reduce(
+    (sum, network) => sum + readDealerBalanceAmount(balanceData, LIQUIDITY_RESOURCE, network),
+    0,
+  )
+}
+
+/**
+ * Répartit un débit de liquidité sur les casiers : le primaire d'abord, puis
+ * les autres dans l'ordre du profil.
+ *
+ * Lance INSUFFICIENT_DEALER_BALANCE si le total ne couvre pas le montant —
+ * AVANT toute écriture, pour que le refus ne laisse aucune trace partielle.
+ *
+ * @returns {Record<string, number>} nouveau montant, par casier effectivement touché
+ */
+export function planLiquidityDebit(balanceData, amount, dealerNetworks = DEALER_NETWORKS) {
+  const list = Array.isArray(dealerNetworks) ? dealerNetworks : [...dealerNetworks]
+  const updated = {}
+  let remaining = amount
+
+  for (const network of list) {
+    if (remaining <= 0) break
+    const available = readDealerBalanceAmount(balanceData, LIQUIDITY_RESOURCE, network)
+    if (available <= 0) continue
+    const taken = Math.min(available, remaining)
+    updated[network] = available - taken
+    remaining -= taken
+  }
+
+  if (remaining > 0) {
+    throw new DealerRequestError('INSUFFICIENT_DEALER_BALANCE', 'Solde dealer insuffisant pour cette diminution.')
+  }
+  return updated
+}
+
 // ── Type de transfert → champ de solde ──────────────────────────────────────
 export function validateTransferType(transferType) {
   if (typeof transferType !== 'string' || !TRANSFER_TYPES.has(transferType)) {

@@ -57,14 +57,19 @@ describe('TC-088 — payloads réseau deploy-safe (callables inventaire/transfer
   })
 
   // ── decreaseDealerInventory ────────────────────────────────────────────────
+  // Ces deux cas portaient sur `liquidite`, à une époque où la liquidité était
+  // rangée par réseau comme le stock. Ce rangement était le défaut : la liquidité
+  // est une caisse unique et n'emporte plus jamais de réseau (TC-091, TC-090).
+  // L'invariant testé ici — un réseau fourni DOIT être transmis — ne vaut donc
+  // plus que pour une ressource réellement portée par un réseau : le stock.
   it('decreaseDealerInventory SANS network → aucune clé network', async () => {
-    await decreaseDealerInventory({ resource: 'liquidite', amount: '500' })
-    expect(mocks.callable).toHaveBeenCalledWith({ resource: 'liquidite', amount: 500 })
+    await decreaseDealerInventory({ resource: 'stock', amount: '500' })
+    expect(mocks.callable).toHaveBeenCalledWith({ resource: 'stock', amount: 500 })
     expect('network' in lastPayload()).toBe(false)
   })
   it('decreaseDealerInventory AVEC network → inclut network', async () => {
-    await decreaseDealerInventory({ resource: 'liquidite', amount: '500', network: 'Moov' })
-    expect(mocks.callable).toHaveBeenCalledWith({ resource: 'liquidite', amount: 500, network: 'Moov' })
+    await decreaseDealerInventory({ resource: 'stock', amount: '500', network: 'Moov' })
+    expect(mocks.callable).toHaveBeenCalledWith({ resource: 'stock', amount: 500, network: 'Moov' })
   })
 
   // ── createPartnerDeposit ───────────────────────────────────────────────────

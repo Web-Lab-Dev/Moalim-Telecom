@@ -118,7 +118,10 @@ export async function confirmStoreDealerTransfer(transferId) {
 // le défaut mono-réseau via resolveTransferNetwork).
 function buildInventoryPayload(resource, parsed, network) {
   const payload = { resource, amount: parsed }
-  if (network) payload.network = network
+  // La liquidité est une caisse unique : aucun réseau ne la qualifie, même si
+  // l'appelant en fournit un. Le serveur applique la même règle et ignorerait
+  // de toute façon le réseau reçu (TC-090) — on évite juste de mentir au canal.
+  if (network && resource !== 'liquidite') payload.network = network
   return payload
 }
 

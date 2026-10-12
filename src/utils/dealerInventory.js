@@ -15,7 +15,23 @@
  * PUR (aucune I/O) → testable directement (tc-086).
  */
 
-import { DEALER_NETWORKS } from '../constants/dealerConstants'
+import { DEALER_NETWORKS, IS_DEALER_MULTI_NETWORK } from '../constants/dealerConstants'
+
+/**
+ * Le choix d'un réseau n'a de sens que pour le STOCK : du float est détenu chez
+ * un opérateur. La liquidité est une caisse unique, elle n'appartient à aucun
+ * réseau — lui demander « Orange ou Moov ? » est une question sans réponse.
+ *
+ * Règle d'affichage ET de payload : le réseau n'est transmis que lorsqu'il était
+ * choisissable. La contrainte réelle est tenue côté serveur (TC-090) ; ceci
+ * évite simplement de poser la question.
+ *
+ * @param {'stock'|'liquidite'} resource
+ * @param {boolean} [isMultiNetwork] - profil dealer multi-réseaux
+ */
+export function showsNetworkSelector(resource, isMultiNetwork = IS_DEALER_MULTI_NETWORK) {
+  return Boolean(isMultiNetwork) && resource === 'stock'
+}
 
 // Reproduit le comportement d'affichage historique (`Number(x) || 0`) : tout
 // nombre FINI est conservé tel quel — y compris un négatif, qui signale une

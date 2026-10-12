@@ -16,7 +16,9 @@ import {
   validateInventoryResource,
   validateTransferAmount,
   readDealerBalanceAmount,
-  resolveTransferNetwork,
+  resolveInventoryNetwork,
+  isLiquidityResource,
+  readDealerLiquidityTotal,
 } from './shared.js'
 import { DEALER_NETWORKS } from '../config/dealerProfile.js'
 
@@ -28,7 +30,9 @@ export async function replenishDealerInventoryHandler(request, { db, FieldValue,
   const payload = validateInputPayload(request.data, ['resource', 'amount', 'network'])
   const resource = validateInventoryResource(payload.resource) // 'stock' | 'liquidite'
   const amount = validateTransferAmount(payload.amount)
-  const network = resolveTransferNetwork(payload.network, dealerNetworks)
+  // Liquidité : casier primaire imposé, le réseau du client est ignoré.
+  const network = resolveInventoryNetwork(resource, payload.network, dealerNetworks)
+  const isLiquidity = isLiquidityResource(resource)
 
   // ── 3. Prévalidation profil dealer ─────────────────────────────────────────
   const profileSnap = await db.doc(`users/${actorUid}`).get()
@@ -50,16 +54,23 @@ export async function replenishDealerInventoryHandler(request, { db, FieldValue,
 
       const balRef = db.doc(`dealerBalances/${actorUid}`)
       const balSnap = await t.get(balRef)
-      const previousBalance = readDealerBalanceAmount(balSnap.exists ? balSnap.data() : null, resource, network)
+      const balanceData = balSnap.exists ? balSnap.data() : null
+      const slotBalance = readDealerBalanceAmount(balanceData, resource, network)
+      // Pour la liquidité, le solde rendu est le TOTAL (caisse unique) ; le
+      // casier primaire, lui, encaisse seul le crédit.
+      const previousBalance = isLiquidity
+        ? readDealerLiquidityTotal(balanceData, dealerNetworks)
+        : slotBalance
+      const newSlotBalance = slotBalance + amount
       const newBalance = previousBalance + amount
-      if (!Number.isSafeInteger(newBalance)) {
+      if (!Number.isSafeInteger(newBalance) || !Number.isSafeInteger(newSlotBalance)) {
         throw new DealerRequestError('BALANCE_OVERFLOW', 'Le solde résultant dépasse la limite des entiers sûrs.')
       }
       const now = FieldValue.serverTimestamp()
 
       // Set + merge : crée le document s'il n'existe pas, préserve l'autre champ.
       t.set(balRef, {
-        balances: { [network]: { [resource]: newBalance } },
+        balances: { [network]: { [resource]: newSlotBalance } },
         updatedAt: now,
       }, { merge: true })
 
@@ -70,7 +81,9 @@ export async function replenishDealerInventoryHandler(request, { db, FieldValue,
         actorEmail: txProfile.email ?? null,
         actorName: txProfile.name ?? null,
         actorRole: 'dealer',
-        network,
+        // Un mouvement de liquidité n'a pas de réseau : l'inscrire en ferait
+        // une opération Orange dans la piste d'audit, ce qui serait faux.
+        network: isLiquidity ? null : network,
         resource,
         amount,
         previousBalance,
