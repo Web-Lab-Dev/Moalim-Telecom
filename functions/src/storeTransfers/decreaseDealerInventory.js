@@ -18,7 +18,10 @@ import {
   validateInventoryResource,
   validateTransferAmount,
   readDealerBalanceAmount,
-  resolveTransferNetwork,
+  resolveInventoryNetwork,
+  isLiquidityResource,
+  readDealerLiquidityTotal,
+  planLiquidityDebit,
 } from './shared.js'
 import { DEALER_NETWORKS } from '../config/dealerProfile.js'
 
@@ -30,7 +33,9 @@ export async function decreaseDealerInventoryHandler(request, { db, FieldValue, 
   const payload = validateInputPayload(request.data, ['resource', 'amount', 'network'])
   const resource = validateInventoryResource(payload.resource) // 'stock' | 'liquidite'
   const amount = validateTransferAmount(payload.amount)
-  const network = resolveTransferNetwork(payload.network, dealerNetworks)
+  // Liquidité : casier primaire imposé, le réseau du client est ignoré.
+  const network = resolveInventoryNetwork(resource, payload.network, dealerNetworks)
+  const isLiquidity = isLiquidityResource(resource)
 
   // ── 3. Prévalidation profil dealer ─────────────────────────────────────────
   const profileSnap = await db.doc(`users/${actorUid}`).get()
@@ -52,16 +57,36 @@ export async function decreaseDealerInventoryHandler(request, { db, FieldValue, 
 
       const balRef = db.doc(`dealerBalances/${actorUid}`)
       const balSnap = await t.get(balRef)
-      const previousBalance = readDealerBalanceAmount(balSnap.exists ? balSnap.data() : null, resource, network)
-      const newBalance = previousBalance - amount
-      if (newBalance < 0) {
-        throw new DealerRequestError('INSUFFICIENT_DEALER_BALANCE', 'Solde dealer insuffisant pour cette diminution.')
+      const balanceData = balSnap.exists ? balSnap.data() : null
+
+      // La liquidité est une caisse unique : on raisonne sur le TOTAL, et le
+      // débit consomme le casier primaire d'abord, puis les autres — ce qui
+      // rend retirable une liquidité héritée d'un rangement par réseau.
+      // Le stock, lui, reste strictement porté par son réseau.
+      const previousBalance = isLiquidity
+        ? readDealerLiquidityTotal(balanceData, dealerNetworks)
+        : readDealerBalanceAmount(balanceData, resource, network)
+
+      let balancesPatch
+      if (isLiquidity) {
+        // Lance INSUFFICIENT_DEALER_BALANCE avant toute écriture.
+        const debitedSlots = planLiquidityDebit(balanceData, amount, dealerNetworks)
+        balancesPatch = Object.fromEntries(
+          Object.entries(debitedSlots).map(([net, value]) => [net, { liquidite: value }]),
+        )
+      } else {
+        if (previousBalance - amount < 0) {
+          throw new DealerRequestError('INSUFFICIENT_DEALER_BALANCE', 'Solde dealer insuffisant pour cette diminution.')
+        }
+        balancesPatch = { [network]: { [resource]: previousBalance - amount } }
       }
+
+      const newBalance = previousBalance - amount
       const now = FieldValue.serverTimestamp()
 
-      // Set + merge : préserve l'autre champ (stock ↔ liquidite).
+      // Set + merge : préserve les champs non touchés (stock ↔ liquidite).
       t.set(balRef, {
-        balances: { [network]: { [resource]: newBalance } },
+        balances: balancesPatch,
         updatedAt: now,
       }, { merge: true })
 
@@ -72,7 +97,8 @@ export async function decreaseDealerInventoryHandler(request, { db, FieldValue, 
         actorEmail: txProfile.email ?? null,
         actorName: txProfile.name ?? null,
         actorRole: 'dealer',
-        network,
+        // Un mouvement de liquidité n'a pas de réseau (cf. replenish).
+        network: isLiquidity ? null : network,
         resource,
         amount,
         previousBalance,

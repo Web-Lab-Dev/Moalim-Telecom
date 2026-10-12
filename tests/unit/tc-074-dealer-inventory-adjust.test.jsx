@@ -43,11 +43,16 @@ vi.mock('../../src/hooks/useToast', () => ({
 import DealerInventoryBar from '../../src/components/dealer/DealerInventoryBar'
 import { DEALER_NETWORKS, IS_DEALER_MULTI_NETWORK } from '../../src/constants/dealerConstants'
 
-// Le réseau n'est transmis que sur un profil multi-réseaux
-// (DealerInventoryBar.jsx:111). Par défaut le formulaire cible le premier
-// réseau du profil. On construit l'attendu depuis le profil actif pour que
-// le test reste valable chez un client mono comme multi-réseaux.
-const payload = (base) => (IS_DEALER_MULTI_NETWORK ? { ...base, network: DEALER_NETWORKS[0] } : base)
+// Le réseau n'est transmis que pour le STOCK, et seulement sur un profil
+// multi-réseaux. La liquidité est une caisse unique : elle n'appartient à aucun
+// réseau, donc son payload n'en porte pas (tc-090 serveur, tc-091 service,
+// tc-092 règle d'affichage) — ce que l'en-tête de ce fichier décrivait déjà.
+// L'attendu est construit depuis le profil actif pour rester valable chez un
+// client mono comme multi-réseaux.
+const payload = (base) =>
+  IS_DEALER_MULTI_NETWORK && base.resource === 'stock'
+    ? { ...base, network: DEALER_NETWORKS[0] }
+    : base
 
 beforeEach(() => {
   vi.clearAllMocks()
